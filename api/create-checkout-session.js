@@ -1,12 +1,14 @@
 /**
  * Vercel Serverless Function: /api/create-checkout-session
- * Creates a PCI-compliant Stripe Hosted Checkout Session for recurring monthly ANCM Affiliation:
+ * Creates a PCI-compliant Stripe Checkout Session for recurring monthly ANCM Affiliation:
  *   - associate: Associate Minister ($29.00 / month)
  *   - minister:  Credentialed Minister ($59.00 / month)
  *   - church:    Affiliated Church & Ministry ($149.00 / month)
  *
- * Zero external npm dependencies required — uses Stripe's official REST API via native fetch.
- * Configure STRIPE_SECRET_KEY (sk_live_... or sk_test_...) in Vercel Environment Variables.
+ * Supports BOTH:
+ *   1. Stripe Embedded Checkout (on-page credit card/ACH form inside apply.html)
+ *      when STRIPE_PUBLISHABLE_KEY + STRIPE_SECRET_KEY are both set in Vercel.
+ *   2. Stripe Hosted Checkout fallback when only STRIPE_SECRET_KEY is set.
  */
 
 const TIER_PRICING = {
@@ -70,12 +72,15 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({
         ok: true,
         stripeConfigured: true,
+        embedded: false,
         checkoutUrl: url.toString(),
       });
     }
 
     // 2. Check if STRIPE_SECRET_KEY is configured in Vercel Environment Variables
     const stripeSecretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    const stripePublishableKey = (process.env.STRIPE_PUBLISHABLE_KEY || '').trim();
+
     if (!stripeSecretKey) {
       return res.status(200).json({
         ok: true,
@@ -84,6 +89,14 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    const secretIsLive = stripeSecretKey.startsWith('sk_live_') || stripeSecretKey.startsWith('rk_live_');
+    const pubMatchesMode =
+      stripePublishableKey &&
+      ((secretIsLive && stripePublishableKey.startsWith('pk_live_')) ||
+        (!secretIsLive && stripePublishableKey.startsWith('pk_test_')));
+
+    const useEmbedded = Boolean(body.embedded && pubMatchesMode);
+
     const proto = req.headers['x-forwarded-proto'] || 'https';
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'azusanetwork.com';
     const origin = `${proto}://${host}`;
@@ -91,12 +104,8 @@ module.exports = async function handler(req, res) {
     const configuredPriceId = (process.env[tierConfig.envPriceKey] || '').trim();
     const appId = body.applicationId || `ANCM-${Date.now()}`;
 
-    // Omitting payment_method_types lets Stripe automatically present all payment methods
-    // enabled in the Stripe Dashboard (Credit/Debit Cards, Apple Pay, Google Pay, Link, US Bank ACH).
     const formFields = {
       mode: 'subscription',
-      success_url: `${origin}/?checkout=success&tier=${encodeURIComponent(tierKey)}&app_id=${encodeURIComponent(appId)}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/apply.html?checkout=canceled&tier=${encodeURIComponent(tierKey)}`,
       client_reference_id: appId,
       customer_email: body.email || undefined,
       billing_address_collection: 'auto',
@@ -116,10 +125,17 @@ module.exports = async function handler(req, res) {
       'subscription_data[metadata][application_id]': appId,
     };
 
+    if (useEmbedded) {
+      formFields.ui_mode = 'embedded';
+      formFields.return_url = `${origin}/?checkout=success&tier=${encodeURIComponent(tierKey)}&app_id=${encodeURIComponent(appId)}&session_id={CHECKOUT_SESSION_ID}`;
+    } else {
+      formFields.success_url = `${origin}/?checkout=success&tier=${encodeURIComponent(tierKey)}&app_id=${encodeURIComponent(appId)}&session_id={CHECKOUT_SESSION_ID}`;
+      formFields.cancel_url = `${origin}/apply.html?checkout=canceled&tier=${encodeURIComponent(tierKey)}`;
+    }
+
     if (configuredPriceId) {
       formFields['line_items[0][price]'] = configuredPriceId;
     } else {
-      // Automatically create recurring monthly price inline so no manual Stripe Product setup is required
       formFields['line_items[0][price_data][currency]'] = 'usd';
       formFields['line_items[0][price_data][unit_amount]'] = String(tierConfig.unitAmountCents);
       formFields['line_items[0][price_data][recurring][interval]'] = 'month';
@@ -138,7 +154,7 @@ module.exports = async function handler(req, res) {
 
     const sessionData = await stripeRes.json();
 
-    if (!stripeRes.ok || !sessionData.url) {
+    if (!stripeRes.ok || (useEmbedded ? !sessionData.client_secret : !sessionData.url)) {
       return res.status(stripeRes.status || 500).json({
         ok: false,
         stripeConfigured: true,
@@ -152,9 +168,12 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       stripeConfigured: true,
-      mode: stripeSecretKey.startsWith('sk_live_') ? 'live' : 'test',
+      mode: secretIsLive ? 'live' : 'test',
+      embedded: useEmbedded,
       sessionId: sessionData.id,
-      checkoutUrl: sessionData.url,
+      clientSecret: useEmbedded ? sessionData.client_secret : undefined,
+      publishableKey: useEmbedded ? stripePublishableKey : undefined,
+      checkoutUrl: !useEmbedded ? sessionData.url : undefined,
     });
   } catch (err) {
     return res.status(500).json({

@@ -967,7 +967,13 @@
         );
       } catch (_) {}
 
-      // Create Stripe Recurring Checkout Session when STRIPE_SECRET_KEY is configured in Vercel
+      // Create Stripe Recurring Checkout Session (Embedded on-page when STRIPE_PUBLISHABLE_KEY is set,
+      // or Hosted Stripe Checkout fallback when only STRIPE_SECRET_KEY is set)
+      const stripeEmbeddedSection = document.getElementById('stripeEmbeddedSection');
+      const stripeEmbeddedMount = document.getElementById('stripeEmbeddedMount');
+      const editBeforePayBtn = document.getElementById('editBeforePayBtn');
+      const wizardFooterBar = document.querySelector('.wizard-footer-bar');
+
       try {
         const stripeRes = await fetch('/api/create-checkout-session', {
           method: 'POST',
@@ -978,13 +984,70 @@
             company: companyName,
             email,
             applicationId: memberId,
+            embedded: Boolean(stripeEmbeddedMount && typeof window.Stripe === 'function'),
           }),
         });
         const stripeData = await stripeRes.json().catch(() => ({}));
+
+        // 1. Mount Stripe Embedded Checkout directly on apply.html
+        if (
+          stripeRes.ok &&
+          stripeData &&
+          stripeData.stripeConfigured &&
+          stripeData.embedded &&
+          stripeData.clientSecret &&
+          stripeData.publishableKey &&
+          stripeEmbeddedSection &&
+          stripeEmbeddedMount &&
+          typeof window.Stripe === 'function'
+        ) {
+          if (window.__azusaEmbeddedCheckout) {
+            try {
+              window.__azusaEmbeddedCheckout.destroy();
+            } catch (_) {}
+            window.__azusaEmbeddedCheckout = null;
+          }
+
+          stripeEmbeddedMount.innerHTML = '';
+          const stripeInstance = window.Stripe(stripeData.publishableKey);
+          const embeddedCheckout = await stripeInstance.initEmbeddedCheckout({
+            clientSecret: stripeData.clientSecret,
+          });
+          window.__azusaEmbeddedCheckout = embeddedCheckout;
+
+          stripeEmbeddedSection.classList.remove('hidden');
+          if (wizardFooterBar) wizardFooterBar.classList.add('hidden');
+          embeddedCheckout.mount('#stripeEmbeddedMount');
+
+          if (editBeforePayBtn && !editBeforePayBtn.dataset.bound) {
+            editBeforePayBtn.dataset.bound = 'true';
+            editBeforePayBtn.addEventListener('click', () => {
+              if (window.__azusaEmbeddedCheckout) {
+                try {
+                  window.__azusaEmbeddedCheckout.destroy();
+                } catch (_) {}
+                window.__azusaEmbeddedCheckout = null;
+              }
+              stripeEmbeddedSection.classList.add('hidden');
+              if (wizardFooterBar) wizardFooterBar.classList.remove('hidden');
+              if (appSubmitBtn) {
+                appSubmitBtn.disabled = false;
+                appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
+              }
+            });
+          }
+
+          stripeEmbeddedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          showToast('Application recorded! Complete your payment below.');
+          return;
+        }
+
+        // 2. Fallback to Hosted Stripe Checkout redirect
         if (stripeRes.ok && stripeData && stripeData.stripeConfigured && stripeData.checkoutUrl) {
           window.location.href = stripeData.checkoutUrl;
           return;
         }
+
         if (stripeData && stripeData.stripeConfigured && stripeData.error) {
           showToast(`Stripe Checkout notice: ${stripeData.error}`);
           if (appSubmitBtn) {
@@ -993,7 +1056,18 @@
           }
           return;
         }
-      } catch (_) {}
+      } catch (stripeErr) {
+        showToast(
+          `Stripe Checkout notice: ${
+            stripeErr && stripeErr.message ? stripeErr.message : 'Unable to load Stripe payment form.'
+          }`
+        );
+        if (appSubmitBtn) {
+          appSubmitBtn.disabled = false;
+          appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
+        }
+        return;
+      }
 
       if (appSubmitBtn) {
         appSubmitBtn.disabled = false;
@@ -1330,11 +1404,13 @@
         const span = stripeStatusNote.querySelector('span');
         if (!span) return;
         if (status.mode === 'live') {
-          span.textContent =
-            'Live Stripe Checkout active — your email from Step 2 will be pre-filled on Stripe’s encrypted payment page.';
+          span.textContent = status.embeddedReady
+            ? 'Live Stripe Embedded Checkout active — enter your card or bank account right on this page without leaving azusanetwork.com.'
+            : 'Live Stripe Checkout active — your email from Step 2 will be pre-filled on Stripe’s encrypted payment page.';
         } else if (status.mode === 'test') {
-          span.textContent =
-            'Stripe Test Mode active — you can test the full credit card checkout flow safely without charging a real card.';
+          span.textContent = status.embeddedReady
+            ? 'Stripe Test Mode (On-Page Embedded Checkout) active — test the full card form right here safely without charging a real card.'
+            : 'Stripe Test Mode active — you can test the full credit card checkout flow safely without charging a real card.';
         }
       })
       .catch(() => {});

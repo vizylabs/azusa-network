@@ -3081,6 +3081,36 @@ img {
   border-top: 1px solid var(--border-subtle);
 }
 
+.stripe-embedded-section {
+  background: var(--surface-white);
+  border: 2px solid var(--gold-primary);
+  border-radius: var(--radius-md);
+  padding: clamp(1.1rem, 2.5vw, 1.75rem);
+  margin-top: 1.25rem;
+  box-shadow: var(--shadow-elevated);
+}
+
+.stripe-embedded-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.stripe-embedded-topbar h3 {
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  color: var(--navy-deep);
+}
+
+.stripe-embedded-mount {
+  min-height: 420px;
+}
+
 @media (max-width: 768px) {
   .stripe-handoff-steps {
     grid-template-columns: 1fr;
