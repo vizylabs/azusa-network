@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261206" />
+  <link rel="stylesheet" href="./styles.css?v=20261206c" />
 </head>
 <body class="locked-mode">
 
@@ -735,271 +735,285 @@
     </main>
 
     <!-- =================================================================== -->
-    <!-- VIEW 2: SUBSCRIBER & LEADER PORTAL                                  -->
+    <!-- VIEW 2: SUBSCRIBER & LEADER PORTAL (MEMBER LOGIN REQUIRED)          -->
     <!-- =================================================================== -->
     <section id="portalView" class="view-section" aria-label="Member Portal">
       <div class="portal-wrapper">
         <div class="container">
 
-          <div class="portal-banner">
-            <div>
-              <span class="portal-plan-pill" id="portalTierBadge">Credentialed Minister Membership · Active</span>
-              <h1 class="portal-heading" id="portalWelcomeTitle">Welcome to the Azusa Member Portal</h1>
-              <p class="portal-subtext">
-                Join live mentoring roundtables with Apostle Scott Reece, download church governance resources, and manage your membership.
-              </p>
+          <!-- MEMBER ACCOUNT LOGIN & FIRST-TIME PASSWORD SETUP GATE -->
+          <div id="portalAuthGate" class="portal-auth-gate">
+            <div class="portal-auth-card">
+              <div class="portal-auth-header">
+                <div class="pw-emblem" aria-hidden="true" style="margin-bottom:0.75rem;">
+                  <svg viewBox="0 0 100 100" fill="none">
+                    <circle cx="50" cy="50" r="44" stroke="currentColor" stroke-width="5" />
+                    <path d="M51 18C43 29 34 39 36 53C37.5 64 46 72 56 71C66 70 72 60 70 49C68.5 41 62 36 61 29C58 35 55 39 57 46C58.5 51 55 57 50 57C45 57 43 51 45 44C47 36 53 28 51 18Z" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M35 67C40 76 51 80 61 75" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" />
+                  </svg>
+                </div>
+                <span class="stripe-badge">Members-Only Access</span>
+                <h2>Azusa Network Member Portal</h2>
+                <p>Sign in with your active affiliation account to watch roundtable video replays, download equipping resources, and print your Good Standing Certificate.</p>
+              </div>
+
+              <div class="auth-mode-tabs" role="tablist">
+                <button type="button" class="auth-mode-tab active" data-auth-mode="login" aria-selected="true">
+                  Member Sign In
+                </button>
+                <button type="button" class="auth-mode-tab" data-auth-mode="register" aria-selected="false">
+                  Create / Set Password
+                </button>
+              </div>
+
+              <form id="portalAuthForm" class="portal-auth-form" novalidate>
+                <div class="field">
+                  <label for="portalAuthEmail">Membership Email Address *</label>
+                  <input type="email" id="portalAuthEmail" required autocomplete="email" placeholder="you@ministry.org" />
+                </div>
+
+                <div class="field">
+                  <label for="portalAuthPassword" id="portalAuthPasswordLabel">Account Password *</label>
+                  <input type="password" id="portalAuthPassword" required autocomplete="current-password" placeholder="Enter your password" />
+                </div>
+
+                <div class="field hidden" id="portalAuthConfirmWrap">
+                  <label for="portalAuthConfirm">Confirm Password *</label>
+                  <input type="password" id="portalAuthConfirm" autocomplete="new-password" placeholder="Re-enter your password" />
+                </div>
+
+                <p id="portalAuthFeedback" class="auth-feedback" role="status" aria-live="polite"></p>
+
+                <button type="submit" class="btn btn-gold btn-block btn-lg" id="portalAuthSubmitBtn">
+                  Sign In to Member Portal
+                </button>
+              </form>
+
+              <div class="portal-auth-footer">
+                <span>Not a member yet? <a href="./apply.html">Apply for Network Affiliation &rarr;</a></span>
+                <button type="button" class="text-link-navy" data-switch-public>Back to Main Website</button>
+              </div>
             </div>
-            <div class="portal-banner-actions">
-              <a href="./apply.html?tier=minister" class="btn btn-gold" id="changePlanPortalBtn">
-                Change Membership Plan
-              </a>
-              <button type="button" class="btn btn-ghost-light" data-switch-public>
-                Back to Website
+          </div>
+
+          <!-- AUTHENTICATED MEMBER PORTAL SHELL (Shown After Login) -->
+          <div id="portalAuthedShell" class="hidden">
+
+            <!-- Post-Checkout Password Setup Prompt (Shown Once After First Payment) -->
+            <div id="postCheckoutPasswordBanner" class="post-checkout-pw-banner hidden">
+              <div>
+                <strong>Create Your Member Portal Password</strong>
+                <p>Your affiliation is active! Choose a password below so you can sign back in anytime to watch replays, download resources, and access your certificate.</p>
+              </div>
+              <form id="quickSetPasswordForm" class="quick-pw-row" novalidate>
+                <input type="password" id="quickNewPassword" placeholder="Choose a password (6+ chars)" required />
+                <button type="submit" class="btn btn-gold btn-sm" id="quickSetPwBtn">Save Password</button>
+              </form>
+            </div>
+
+            <div class="portal-banner">
+              <div>
+                <span class="portal-plan-pill" id="portalTierBadge">Credentialed Minister · Active</span>
+                <h1 class="portal-heading" id="portalWelcomeTitle">Welcome to the Azusa Member Portal</h1>
+                <p class="portal-subtext">
+                  Join live mentoring roundtables with Apostle Dr. Scott &amp; Michelle Reece, watch video replays, download equipping resources, and access your Good Standing Certificate.
+                </p>
+              </div>
+              <div class="portal-banner-actions">
+                <a href="./apply.html?tier=minister" class="btn btn-gold" id="changePlanPortalBtn">
+                  Change Affiliation Level
+                </a>
+                <button type="button" class="btn btn-ghost-light" id="portalSignOutBtn">
+                  Sign Out
+                </button>
+              </div>
+            </div>
+
+            <div class="portal-tabs" role="tablist">
+              <button type="button" class="portal-tab active" data-portal-tab="overview">
+                Videos &amp; Roundtables
+              </button>
+              <button type="button" class="portal-tab" data-portal-tab="library">
+                Equipping Library &amp; Downloads
+              </button>
+              <button type="button" class="portal-tab" data-portal-tab="credentials">
+                Ordination &amp; Certificate
+              </button>
+              <button type="button" class="portal-tab" data-portal-tab="billing">
+                Billing &amp; Receipts
               </button>
             </div>
-          </div>
 
-          <div class="portal-tabs" role="tablist">
-            <button type="button" class="portal-tab active" data-portal-tab="overview">
-              Mentoring &amp; Roundtables
-            </button>
-            <button type="button" class="portal-tab" data-portal-tab="library">
-              Equipping Library
-            </button>
-            <button type="button" class="portal-tab" data-portal-tab="credentials">
-              Ordination &amp; Standing
-            </button>
-            <button type="button" class="portal-tab" data-portal-tab="billing">
-              Billing &amp; Webhook Settings
-            </button>
-          </div>
-
-          <!-- Tab 1: Overview -->
-          <div class="portal-tab-panel active" id="portal-tab-overview">
-            <div class="portal-columns">
-              <div class="portal-main">
-                <div class="portal-card">
-                  <div class="portal-card-head">
-                    <div>
-                      <span class="card-tag">Upcoming Live Session · Thursday, Dec 10 at 11:00 AM CST</span>
-                      <h2>Apostolic Leaders’ Roundtable with Dr. Scott Reece</h2>
+            <!-- Tab 1: Videos & Roundtables -->
+            <div class="portal-tab-panel active" id="portal-tab-overview">
+              <div class="portal-columns">
+                <div class="portal-main">
+                  <div class="portal-card">
+                    <div class="portal-card-head">
+                      <div>
+                        <span class="card-tag" id="nextRoundtableSchedule">Upcoming Live Session · Monthly Apostolic Leaders’ Roundtable</span>
+                        <h2 id="nextRoundtableTitle">Apostolic Leaders’ Roundtable with Dr. Scott &amp; Michelle Reece</h2>
+                      </div>
+                    </div>
+                    <p class="portal-card-body" id="nextRoundtableDesc">
+                      Session Focus: <em>“Sustaining Revival Culture Without Burning Out Your Core Team.”</em> Includes 35 minutes of teaching followed by open pastoral Q&amp;A and prayer.
+                    </p>
+                    <div class="portal-btn-row">
+                      <button type="button" class="btn btn-navy" id="openZoomRoundtableBtn">
+                        Join Live Zoom Roundtable
+                      </button>
+                      <button type="button" class="btn btn-outline-navy" id="downloadRoundtableGuideBtn">
+                        Download Discussion Guide
+                      </button>
                     </div>
                   </div>
-                  <p class="portal-card-body">
-                    Session Focus: <em>“Sustaining Revival Culture Without Burning Out Your Core Team.”</em> Includes 35 minutes of teaching followed by open pastoral Q&amp;A and prayer.
-                  </p>
+
+                  <div class="portal-card">
+                    <h3>Roundtable &amp; Teaching Video Replays</h3>
+                    <div class="replay-stack" id="replayStackContainer">
+                      <!-- Dynamically populated from assets/portal-content.js -->
+                    </div>
+                  </div>
+                </div>
+
+                <aside class="portal-sidebar">
+                  <div class="portal-card portal-card-dark">
+                    <span class="card-tag gold">Member Credential Card</span>
+                    <h3 id="memberCardName">Pastor / Ministry Partner</h3>
+                    <p class="sidebar-plan" id="memberCardPlan">Credentialed Minister ($59.00 / month)</p>
+                    <div class="standing-box">
+                      <div>
+                        <span>Credential ID</span>
+                        <strong id="memberIdCode">ANCM-2026-8419</strong>
+                      </div>
+                      <div>
+                        <span>Standing</span>
+                        <strong class="gold-text">Good Standing</strong>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-gold btn-block btn-sm" data-open-certificate>
+                      View &amp; Download Certificate
+                    </button>
+                  </div>
+
+                  <div class="portal-card">
+                    <h3>Request 1-on-1 Elder Counsel</h3>
+                    <p class="sidebar-copy">
+                      Need confidential wisdom on a board decision, church transition, or personal season? Schedule a private call with Dr. Scott &amp; Michelle Reece or an Azusa Network elder.
+                    </p>
+                    <button type="button" class="btn btn-outline-navy btn-block btn-sm" id="requestElderCallBtn">
+                      Schedule Elder Call
+                    </button>
+                  </div>
+                </aside>
+              </div>
+            </div>
+
+            <!-- Tab 2: Equipping Library & Downloads -->
+            <div class="portal-tab-panel" id="portal-tab-library">
+              <div class="portal-card">
+                <div class="library-top">
+                  <div>
+                    <h2>Ministry Equipping Library</h2>
+                    <p class="portal-card-body">Watch teaching courses and download editable church governance templates, handbooks, and ordination study guides.</p>
+                  </div>
+                  <div class="filter-group">
+                    <button type="button" class="filter-pill active" data-filter-res="all">All</button>
+                    <button type="button" class="filter-pill" data-filter-res="governance">Governance &amp; Bylaws</button>
+                    <button type="button" class="filter-pill" data-filter-res="mentoring">Leadership Courses</button>
+                    <button type="button" class="filter-pill" data-filter-res="revival">Ministry Teams</button>
+                  </div>
+                </div>
+
+                <div class="resource-grid" id="resourceGridContainer">
+                  <!-- Dynamically populated from assets/portal-content.js -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Ordination & Official Certificate -->
+            <div class="portal-tab-panel" id="portal-tab-credentials">
+              <div class="portal-card">
+                <div class="library-top">
+                  <div>
+                    <h2>Official Affiliation Certificate &amp; Credentialing</h2>
+                    <p class="portal-card-body">Access your personalized Certificate of Network Affiliation &amp; Good Standing and track your ministerial credential milestones.</p>
+                  </div>
+                  <button type="button" class="btn btn-gold" data-open-certificate>
+                    Open Printable Certificate (PDF)
+                  </button>
+                </div>
+
+                <div class="checklist-stack">
+                  <label class="check-card">
+                    <input type="checkbox" checked />
+                    <div>
+                      <strong>1. Network Affiliation Application &amp; Statement of Faith</strong>
+                      <span>Completed · Doctrinal alignment and covenant on file</span>
+                    </div>
+                  </label>
+                  <label class="check-card">
+                    <input type="checkbox" checked />
+                    <div>
+                      <strong>2. Active Network Affiliation &amp; Good Standing</strong>
+                      <span>Completed · Verified active membership in The Azusa Network</span>
+                    </div>
+                  </label>
+                  <label class="check-card">
+                    <input type="checkbox" />
+                    <div>
+                      <strong>3. Core Equipping Track (Three Pillars of The Azusa Network)</strong>
+                      <span>In Progress · Watch the video sessions in the Equipping Library</span>
+                    </div>
+                  </label>
+                  <label class="check-card">
+                    <input type="checkbox" />
+                    <div>
+                      <strong>4. Elder Presbytery Interview &amp; Public Commissioning</strong>
+                      <span>Scheduled directly with Dr. Scott Reece &amp; the Apostolic Presbytery</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Billing & Receipts -->
+            <div class="portal-tab-panel" id="portal-tab-billing">
+              <div class="portal-card">
+                <h2>Membership &amp; Stewardship Billing</h2>
+                <div class="billing-panel-row">
+                  <div>
+                    <h3 id="billingPlanTitle">Credentialed Minister</h3>
+                    <p id="billingPlanRate">$59.00 / month · Active Standing</p>
+                  </div>
                   <div class="portal-btn-row">
-                    <button type="button" class="btn btn-navy" data-toast="Zoom meeting link copied to clipboard.">
-                      Copy Zoom Link
+                    <a href="./apply.html?tier=church" class="btn btn-gold">
+                      Update or Upgrade Plan
+                    </a>
+                    <button type="button" class="btn btn-outline-navy" id="openStripePortalBtn">
+                      Manage Billing &amp; Receipts
                     </button>
-                    <button type="button" class="btn btn-outline-navy" data-toast="Session study guide downloaded.">
-                      Download Discussion Guide
-                    </button>
                   </div>
                 </div>
 
-                <div class="portal-card">
-                  <h3>Recent Roundtable Replays</h3>
-                  <div class="replay-stack">
-                    <div class="replay-row">
-                      <div>
-                        <strong>Honoring Self-Governance While Walking in Spiritual Accountability</strong>
-                        <span>Apostle Scott Reece · 54 mins · Includes Board Charter Template</span>
-                      </div>
-                      <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Playing session replay...">
-                        Watch Replay
-                      </button>
-                    </div>
-                    <div class="replay-row">
-                      <div>
-                        <strong>Relational Mentoring: Raising Up Sons and Daughters in the Local Church</strong>
-                        <span>Dr. Scott &amp; Michelle Reece · 48 mins · Study Notes Included</span>
-                      </div>
-                      <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Playing session replay...">
-                        Watch Replay
-                      </button>
-                    </div>
-                    <div class="replay-row">
-                      <div>
-                        <strong>Prophetic Integrity &amp; Healthy Eldership in Spirit-Empowered Churches</strong>
-                        <span>Azusa Network Apostolic Presbytery · 62 mins</span>
-                      </div>
-                      <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Playing session replay...">
-                        Watch Replay
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <aside class="portal-sidebar">
-                <div class="portal-card portal-card-dark">
-                  <span class="card-tag gold">Member Credential Card</span>
-                  <h3 id="memberCardName">Pastor / Ministry Partner</h3>
-                  <p class="sidebar-plan" id="memberCardPlan">Credentialed Minister ($59/mo)</p>
-                  <div class="standing-box">
-                    <div>
-                      <span>Credential ID</span>
-                      <strong id="memberIdCode">AZN-2026-8419</strong>
-                    </div>
-                    <div>
-                      <span>Standing</span>
-                      <strong class="gold-text">Good Standing</strong>
-                    </div>
-                  </div>
-                  <button type="button" class="btn btn-gold btn-block btn-sm" data-toast="Official 2026–2027 Good Standing Certificate downloaded.">
-                    Download Certificate
-                  </button>
-                </div>
-
-                <div class="portal-card">
-                  <h3>Request 1-on-1 Elder Counsel</h3>
-                  <p class="sidebar-copy">
-                    Need confidential wisdom on a board decision, church transition, or personal season? Schedule a private call with Dr. Scott &amp; Michelle Reece or an Azusa Network elder.
-                  </p>
-                  <button type="button" class="btn btn-outline-navy btn-block btn-sm" data-toast="Counsel request sent. Our office will reach out with available times.">
-                    Schedule Elder Call
-                  </button>
-                </div>
-              </aside>
-            </div>
-          </div>
-
-          <!-- Tab 2: Equipping Library -->
-          <div class="portal-tab-panel" id="portal-tab-library">
-            <div class="portal-card">
-              <div class="library-top">
-                <div>
-                  <h2>Ministry Equipping Library</h2>
-                  <p class="portal-card-body">Download editable church governance templates, leadership training courses, and ordination study guides.</p>
-                </div>
-                <div class="filter-group">
-                  <button type="button" class="filter-pill active" data-filter-res="all">All</button>
-                  <button type="button" class="filter-pill" data-filter-res="governance">Governance &amp; Bylaws</button>
-                  <button type="button" class="filter-pill" data-filter-res="mentoring">Leadership Courses</button>
-                  <button type="button" class="filter-pill" data-filter-res="revival">Ministry Teams</button>
-                </div>
-              </div>
-
-              <div class="resource-grid">
-                <article class="resource-box" data-res-cat="governance">
-                  <span class="res-category">Bylaws &amp; Governance Kit</span>
-                  <h3>Autonomous Local Church Bylaws &amp; Apostolic Advisory Charter</h3>
-                  <p>Editable legal and ecclesiastical templates protecting local self-governance while establishing clear pastoral covering.</p>
-                  <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Downloaded: Autonomous Local Church Bylaws Kit">Download Files</button>
-                </article>
-
-                <article class="resource-box" data-res-cat="mentoring">
-                  <span class="res-category">6-Part Video Course</span>
-                  <h3>Relational Mentoring: Equipping Leaders Without Controlling Them</h3>
-                  <p>Taught by Apostle Dr. Scott Reece. Includes team discussion guides for training elders, deacons, and ministry directors.</p>
-                  <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Opened course: Relational Mentoring">Start Course</button>
-                </article>
-
-                <article class="resource-box" data-res-cat="revival">
-                  <span class="res-category">Team Training Manual</span>
-                  <h3>Altar Ministry &amp; Prophetic Protocol Handbook</h3>
-                  <p>Practical biblical guidelines for training prayer and altar teams to minister with sensitivity, order, and Holy Spirit power.</p>
-                  <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Downloaded: Altar Ministry Handbook PDF">Download PDF</button>
-                </article>
-
-                <article class="resource-box" data-res-cat="governance">
-                  <span class="res-category">Financial Stewardship</span>
-                  <h3>Pastoral Compensation, Housing Allowance &amp; 501(c)(3) Board Checklist</h3>
-                  <p>Annual compliance templates for church treasurers and independent compensation review committees.</p>
-                  <button type="button" class="btn btn-outline-navy btn-sm" data-toast="Downloaded: Financial Stewardship Checklist">Download Kit</button>
-                </article>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tab 3: Ordination -->
-          <div class="portal-tab-panel" id="portal-tab-credentials">
-            <div class="portal-card">
-              <h2>Ministerial Licensing &amp; Ordination Progress</h2>
-              <p class="portal-card-body">Track your ordination milestones and annual credential renewal with The Azusa Network.</p>
-
-              <div class="checklist-stack">
-                <label class="check-card">
-                  <input type="checkbox" checked />
+                <!-- Self-Service Stripe Customer Billing Portal -->
+                <div class="stripe-portal-box">
                   <div>
-                    <strong>1. Covenant Application &amp; Statement of Faith</strong>
-                    <span>Completed · Doctrinal alignment and ministry testimony on file</span>
+                    <strong>Self-Service Billing &amp; Payment Management</strong>
+                    <p class="portal-card-body" style="margin:0.2rem 0 0.75rem;">
+                      Update your credit card or ACH bank account, download official payment receipts, or cancel your monthly affiliation anytime using the email address on your membership:
+                    </p>
                   </div>
-                </label>
-                <label class="check-card">
-                  <input type="checkbox" checked />
-                  <div>
-                    <strong>2. Active Network Membership &amp; Stewardship</strong>
-                    <span>Completed · Monthly or annual membership active</span>
-                  </div>
-                </label>
-                <label class="check-card">
-                  <input type="checkbox" />
-                  <div>
-                    <strong>3. Core Equipping Track (Three Pillars of The Azusa Network)</strong>
-                    <span>In Progress · Complete the 3 video modules in the Equipping Library</span>
-                  </div>
-                </label>
-                <label class="check-card">
-                  <input type="checkbox" />
-                  <div>
-                    <strong>4. Elder Presbytery Interview &amp; Public Commissioning</strong>
-                    <span>Next commissioning service: February 18–20, 2027 in Bettendorf, IA</span>
-                  </div>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tab 4: Billing & Webhook Settings -->
-          <div class="portal-tab-panel" id="portal-tab-billing">
-            <div class="portal-card">
-              <h2>Membership &amp; Stewardship Billing</h2>
-              <div class="billing-panel-row">
-                <div>
-                  <h3 id="billingPlanTitle">Credentialed Minister Membership</h3>
-                  <p id="billingPlanRate">$59.00 / month · Active Standing</p>
+                  <form id="stripePortalForm" class="billing-lookup-row" novalidate>
+                    <input type="email" id="stripePortalEmail" placeholder="Enter your billing email address..." required />
+                    <button type="submit" class="btn btn-navy" id="stripePortalSubmitBtn">Open Billing Portal</button>
+                  </form>
+                  <p id="stripePortalFeedback" class="form-feedback" role="status" aria-live="polite"></p>
                 </div>
-                <div class="portal-btn-row">
-                  <a href="./apply.html?tier=church" class="btn btn-gold" data-open-modal="application" data-tier="church">
-                    Update or Upgrade Plan
-                  </a>
-                  <button type="button" class="btn btn-outline-navy" id="openStripePortalBtn">
-                    Manage Billing &amp; Receipts
-                  </button>
-                </div>
-              </div>
-
-              <!-- Self-Service Stripe Customer Billing Portal Lookup -->
-              <div class="stripe-portal-box">
-                <div>
-                  <strong>Self-Service Stripe Billing Portal</strong>
-                  <p class="portal-card-body" style="margin:0.2rem 0 0.75rem;">
-                    Update your credit card or ACH bank account, download official Stripe payment receipts, or cancel your monthly affiliation anytime using the email address on your membership:
-                  </p>
-                </div>
-                <form id="stripePortalForm" class="webhook-config-row" novalidate>
-                  <input type="email" id="stripePortalEmail" placeholder="Enter your billing email address..." required />
-                  <button type="submit" class="btn btn-navy" id="stripePortalSubmitBtn">Open Stripe Billing Portal</button>
-                </form>
-                <p id="stripePortalFeedback" class="form-feedback" role="status" aria-live="polite"></p>
               </div>
             </div>
 
-            <!-- Webhook Testing & Configuration Panel -->
-            <div class="portal-card">
-              <h2>Webhook Integration (“Notify Me at Launch” &amp; Forms)</h2>
-              <p class="portal-card-body">
-                All submissions from <strong>Notify Me at Launch</strong>, <strong>Send Us a Message</strong>, and the <strong>Affiliation Application</strong> are sent via <code>POST /api/webhook</code>. You can set the <code>WEBHOOK_URL</code> environment variable in Vercel, or paste a webhook URL below to test live delivery immediately:
-              </p>
-              <form id="webhookConfigForm" class="webhook-config-row" novalidate>
-                <input type="url" id="customWebhookInput" placeholder="https://move.vizylabs.com/webhook/..." />
-                <button type="submit" class="btn btn-navy">Save &amp; Test Webhook</button>
-              </form>
-              <p id="webhookStatusOutput" class="form-feedback" role="status" aria-live="polite"></p>
-            </div>
-          </div>
+          </div><!-- /#portalAuthedShell -->
 
         </div>
       </div>
@@ -1096,9 +1110,103 @@
     </div>
   </aside>
 
+  <!-- ===================================================================== -->
+  <!-- HD VIDEO REPLAY PLAYER MODAL                                          -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="videoPlayerModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="videoModalTitle">
+    <div class="modal-dialog modal-dialog-wide">
+      <div class="modal-header">
+        <div>
+          <span class="app-doc-org" id="videoModalMeta">Roundtable Replay</span>
+          <h2 class="modal-title" id="videoModalTitle">Session Replay</h2>
+        </div>
+        <button type="button" class="modal-close" id="closeVideoModalBtn" aria-label="Close video player">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="videoEmbedStage" class="video-embed-stage"></div>
+        <p id="videoModalDesc" class="video-modal-desc"></p>
+        <div class="video-modal-actions" id="videoModalActions"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- OFFICIAL PRINTABLE CERTIFICATE MODAL                                  -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="certificateModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="certModalTitle">
+    <div class="modal-dialog modal-dialog-wide">
+      <div class="modal-header no-print">
+        <div>
+          <span class="app-doc-org">Official Document</span>
+          <h2 class="modal-title" id="certModalTitle">Certificate of Network Affiliation &amp; Good Standing</h2>
+        </div>
+        <button type="button" class="modal-close" id="closeCertModalBtn" aria-label="Close certificate">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="certificate-sheet" id="printableCertificateSheet">
+          <div class="cert-outer-border">
+            <div class="cert-inner-border">
+              <div class="cert-emblem" aria-hidden="true">
+                <svg viewBox="0 0 100 100" fill="none">
+                  <circle cx="50" cy="50" r="44" stroke="currentColor" stroke-width="4.5" />
+                  <path d="M51 18C43 29 34 39 36 53C37.5 64 46 72 56 71C66 70 72 60 70 49C68.5 41 62 36 61 29C58 35 55 39 57 46C58.5 51 55 57 50 57C45 57 43 51 45 44C47 36 53 28 51 18Z" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M35 67C40 76 51 80 61 75" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" />
+                </svg>
+              </div>
+              <p class="cert-org">THE AZUSA NETWORK OF CHURCHES &amp; MINISTRIES</p>
+              <h3 class="cert-heading">Certificate of Network Affiliation</h3>
+              <p class="cert-lead">This certifies that</p>
+              <div class="cert-recipient" id="certRecipientName">Pastor / Ministry Partner</div>
+              <div class="cert-ministry" id="certMinistryName">Azusa Network Affiliate</div>
+              <p class="cert-body">
+                is recognized in active fellowship and good standing with <strong>The Azusa Network of Churches &amp; Ministries</strong> as a
+              </p>
+              <div class="cert-level-pill" id="certLevelName">Credentialed Minister</div>
+              <p class="cert-mission">
+                Committed to Relational Mentoring, Spiritual Accountability honoring Local Self-Governance, and Spirit-Empowered Effective Leadership for the advancement of the Kingdom of God.
+              </p>
+
+              <div class="cert-meta-strip">
+                <div>
+                  <span>Credential / Member ID</span>
+                  <strong id="certMemberId">ANCM-2026-8419</strong>
+                </div>
+                <div>
+                  <span>Standing Term</span>
+                  <strong id="certValidTerm">2026–2027 Good Standing</strong>
+                </div>
+                <div>
+                  <span>Date Issued</span>
+                  <strong id="certIssuedDate">December 6, 2026</strong>
+                </div>
+              </div>
+
+              <div class="cert-signature-row">
+                <div class="cert-sig-block">
+                  <div class="cert-sig-script" id="certSignatureGraphic">Dr. Scott &amp; Michelle Reece</div>
+                  <div class="cert-sig-line"></div>
+                  <strong id="certOverseerName">Apostle Dr. Scott &amp; Michelle Reece</strong>
+                  <span id="certOverseerTitle">Apostolic Overseers · The Azusa Network</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cert-actions-bar no-print">
+          <button type="button" class="btn btn-outline-navy" id="closeCertBottomBtn">Close</button>
+          <button type="button" class="btn btn-gold btn-lg" id="printCertificateBtn">
+            Print / Save Official PDF Certificate
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Banner -->
   <div id="toastNotification" class="toast-banner" role="status" aria-live="polite"></div>
 
-  <script src="./assets/app.js?v=20261206"></script>
+  <script src="./assets/portal-content.js?v=20261206c"></script>
+  <script src="./assets/app.js?v=20261206c"></script>
 </body>
 </html>

@@ -1206,54 +1206,6 @@
     });
   }
 
-  // Webhook Configuration & Test Form inside Member Portal
-  const webhookConfigForm = document.getElementById('webhookConfigForm');
-  const customWebhookInput = document.getElementById('customWebhookInput');
-  const webhookStatusOutput = document.getElementById('webhookStatusOutput');
-
-  if (customWebhookInput) {
-    try {
-      customWebhookInput.value = localStorage.getItem(STORAGE_WEBHOOK_KEY) || '';
-    } catch (_) {}
-  }
-
-  if (webhookConfigForm) {
-    webhookConfigForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const urlVal = customWebhookInput ? customWebhookInput.value.trim() : '';
-      try {
-        if (urlVal) {
-          localStorage.setItem(STORAGE_WEBHOOK_KEY, urlVal);
-        } else {
-          localStorage.removeItem(STORAGE_WEBHOOK_KEY);
-        }
-      } catch (_) {}
-
-      if (webhookStatusOutput) {
-        webhookStatusOutput.textContent = 'Sending test webhook payload...';
-      }
-
-      const result = await sendToWebhook({
-        name: 'Azusa Network Test',
-        company: 'The Azusa Network',
-        email: 'test@azusanetwork.com',
-        projectType: 'webhook-test',
-        message: 'Test webhook delivery from The Azusa Network platform',
-        webhookUrl: urlVal,
-      });
-
-      if (webhookStatusOutput) {
-        if (result && result.forwarded) {
-          webhookStatusOutput.textContent = `Webhook saved and test payload delivered (HTTP ${result.webhookStatus}).`;
-        } else if (urlVal) {
-          webhookStatusOutput.textContent = `Webhook URL saved locally. Endpoint response: ${result.webhookStatus || result.error || 'received'}.`;
-        } else {
-          webhookStatusOutput.textContent = 'Local webhook override cleared (using server WEBHOOK_URL if set).';
-        }
-      }
-    });
-  }
-
   // Cookie & Privacy Consent Banner Logic
   const COOKIE_CONSENT_KEY = 'azusa_cookie_consent_v1';
   const cookieConsentBanner = document.getElementById('cookieConsentBanner');
@@ -1286,34 +1238,536 @@
     cookieEssentialBtn.addEventListener('click', () => setCookieConsent('essential'));
   }
 
-  // Restore saved subscriber profile in Member Portal if present
-  try {
-    const savedProfileRaw = localStorage.getItem('azusa_subscriber_profile');
-    if (savedProfileRaw) {
-      const savedProfile = JSON.parse(savedProfileRaw);
-      if (savedProfile && savedProfile.name) {
-        state.subscriber = savedProfile;
-        const tierInfo = TIER_CATALOG[savedProfile.tier] || TIER_CATALOG.minister;
-        const rateString = `$${tierInfo.monthly}.00 / month`;
-        const portalTierBadge = document.getElementById('portalTierBadge');
-        if (portalTierBadge) portalTierBadge.textContent = tierInfo.shortBadge;
-        const portalWelcomeTitle = document.getElementById('portalWelcomeTitle');
-        if (portalWelcomeTitle) portalWelcomeTitle.textContent = `Welcome, ${savedProfile.name}`;
-        const memberCardName = document.getElementById('memberCardName');
-        if (memberCardName) memberCardName.textContent = `${savedProfile.name} · ${savedProfile.org}`;
-        const memberCardPlan = document.getElementById('memberCardPlan');
-        if (memberCardPlan) memberCardPlan.textContent = `${tierInfo.name} (${rateString})`;
-        const memberIdCode = document.getElementById('memberIdCode');
-        if (memberIdCode) memberIdCode.textContent = savedProfile.memberId;
-        const billingPlanTitle = document.getElementById('billingPlanTitle');
-        if (billingPlanTitle) billingPlanTitle.textContent = tierInfo.name;
-        const billingPlanRate = document.getElementById('billingPlanRate');
-        if (billingPlanRate) {
-          billingPlanRate.textContent = `${rateString} · ${savedProfile.maskedPaymentSummary || 'Active Standing'} (${savedProfile.org})`;
+  // =========================================================================
+  // MEMBER PORTAL AUTHENTICATION (ACCOUNT LOGIN & PASSWORD SETUP)
+  // =========================================================================
+  const MEMBER_SESSION_KEY = 'azusa_member_session_v1';
+  const portalAuthGate = document.getElementById('portalAuthGate');
+  const portalAuthedShell = document.getElementById('portalAuthedShell');
+  const portalAuthForm = document.getElementById('portalAuthForm');
+  const portalAuthEmail = document.getElementById('portalAuthEmail');
+  const portalAuthPassword = document.getElementById('portalAuthPassword');
+  const portalAuthConfirmWrap = document.getElementById('portalAuthConfirmWrap');
+  const portalAuthConfirm = document.getElementById('portalAuthConfirm');
+  const portalAuthPasswordLabel = document.getElementById('portalAuthPasswordLabel');
+  const portalAuthSubmitBtn = document.getElementById('portalAuthSubmitBtn');
+  const portalAuthFeedback = document.getElementById('portalAuthFeedback');
+  const authModeTabs = document.querySelectorAll('[data-auth-mode]');
+  const portalSignOutBtn = document.getElementById('portalSignOutBtn');
+  const postCheckoutPasswordBanner = document.getElementById('postCheckoutPasswordBanner');
+  const quickSetPasswordForm = document.getElementById('quickSetPasswordForm');
+  const quickNewPassword = document.getElementById('quickNewPassword');
+  const quickSetPwBtn = document.getElementById('quickSetPwBtn');
+
+  let authMode = 'login'; // 'login' | 'register'
+
+  function applyAuthenticatedMember(profile, needsPasswordSetup = false) {
+    if (!profile) return;
+    const tierInfo = TIER_CATALOG[profile.tier] || TIER_CATALOG.minister;
+    const rateString = profile.rate || `$${tierInfo.monthly}.00 / month`;
+
+    state.subscriber = {
+      name: profile.name || 'ANCM Member',
+      email: profile.email || '',
+      org: profile.org || 'Azusa Network Affiliate',
+      tier: profile.tier || 'minister',
+      tierName: profile.tierName || tierInfo.name,
+      rate: rateString,
+      memberId: profile.memberId || 'ANCM-2026',
+    };
+
+    try {
+      sessionStorage.setItem(
+        MEMBER_SESSION_KEY,
+        JSON.stringify({ authenticated: true, profile: state.subscriber, needsPasswordSetup })
+      );
+      localStorage.setItem('azusa_subscriber_profile', JSON.stringify(state.subscriber));
+    } catch (_) {}
+
+    const portalTierBadge = document.getElementById('portalTierBadge');
+    if (portalTierBadge) portalTierBadge.textContent = profile.badge || tierInfo.shortBadge;
+    const portalWelcomeTitle = document.getElementById('portalWelcomeTitle');
+    if (portalWelcomeTitle) portalWelcomeTitle.textContent = `Welcome, ${state.subscriber.name}`;
+    const memberCardName = document.getElementById('memberCardName');
+    if (memberCardName) memberCardName.textContent = `${state.subscriber.name} · ${state.subscriber.org}`;
+    const memberCardPlan = document.getElementById('memberCardPlan');
+    if (memberCardPlan) memberCardPlan.textContent = `${state.subscriber.tierName} (${rateString})`;
+    const memberIdCode = document.getElementById('memberIdCode');
+    if (memberIdCode) memberIdCode.textContent = state.subscriber.memberId;
+    const billingPlanTitle = document.getElementById('billingPlanTitle');
+    if (billingPlanTitle) billingPlanTitle.textContent = state.subscriber.tierName;
+    const billingPlanRate = document.getElementById('billingPlanRate');
+    if (billingPlanRate) {
+      billingPlanRate.textContent = `${rateString} · Active Standing (${state.subscriber.org})`;
+    }
+    const billingEmailEl = document.getElementById('stripePortalEmail');
+    if (billingEmailEl && state.subscriber.email) {
+      billingEmailEl.value = state.subscriber.email;
+    }
+
+    if (portalAuthGate) portalAuthGate.classList.add('hidden');
+    if (portalAuthedShell) portalAuthedShell.classList.remove('hidden');
+    if (postCheckoutPasswordBanner) {
+      postCheckoutPasswordBanner.classList.toggle('hidden', !needsPasswordSetup);
+    }
+  }
+
+  function signOutMember() {
+    try {
+      sessionStorage.removeItem(MEMBER_SESSION_KEY);
+    } catch (_) {}
+    if (portalAuthedShell) portalAuthedShell.classList.add('hidden');
+    if (portalAuthGate) portalAuthGate.classList.remove('hidden');
+    if (portalAuthPassword) portalAuthPassword.value = '';
+    if (portalAuthConfirm) portalAuthConfirm.value = '';
+    if (portalAuthFeedback) {
+      portalAuthFeedback.textContent = '';
+      portalAuthFeedback.classList.remove('success');
+    }
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode === 'register' ? 'register' : 'login';
+    authModeTabs.forEach((tab) => {
+      const active = tab.getAttribute('data-auth-mode') === authMode;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (portalAuthConfirmWrap) {
+      portalAuthConfirmWrap.classList.toggle('hidden', authMode !== 'register');
+    }
+    if (portalAuthPasswordLabel) {
+      portalAuthPasswordLabel.textContent =
+        authMode === 'register' ? 'Create Account Password (6+ characters) *' : 'Account Password *';
+    }
+    if (portalAuthSubmitBtn) {
+      portalAuthSubmitBtn.textContent =
+        authMode === 'register' ? 'Create Password & Enter Portal' : 'Sign In to Member Portal';
+    }
+    if (portalAuthFeedback) {
+      portalAuthFeedback.textContent = '';
+      portalAuthFeedback.classList.remove('success');
+    }
+  }
+
+  authModeTabs.forEach((tab) => {
+    tab.addEventListener('click', () => setAuthMode(tab.getAttribute('data-auth-mode')));
+  });
+
+  if (portalSignOutBtn) {
+    portalSignOutBtn.addEventListener('click', () => {
+      signOutMember();
+      showToast('Signed out of the Member Portal.');
+    });
+  }
+
+  if (portalAuthForm) {
+    portalAuthForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = portalAuthEmail ? portalAuthEmail.value.trim() : '';
+      const password = portalAuthPassword ? portalAuthPassword.value : '';
+      const confirmPw = portalAuthConfirm ? portalAuthConfirm.value : '';
+
+      if (!email || !password) {
+        if (portalAuthFeedback) {
+          portalAuthFeedback.classList.remove('success');
+          portalAuthFeedback.textContent = 'Please enter both your email address and password.';
         }
+        return;
+      }
+
+      if (authMode === 'register') {
+        if (password.length < 6) {
+          if (portalAuthFeedback) {
+            portalAuthFeedback.classList.remove('success');
+            portalAuthFeedback.textContent = 'Please choose a password with at least 6 characters.';
+          }
+          return;
+        }
+        if (password !== confirmPw) {
+          if (portalAuthFeedback) {
+            portalAuthFeedback.classList.remove('success');
+            portalAuthFeedback.textContent = 'Passwords do not match. Please re-enter.';
+          }
+          return;
+        }
+      }
+
+      if (portalAuthSubmitBtn) {
+        portalAuthSubmitBtn.disabled = true;
+        portalAuthSubmitBtn.textContent =
+          authMode === 'register' ? 'Verifying Membership...' : 'Signing In...';
+      }
+
+      try {
+        const res = await fetch('/api/member-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: authMode, email, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.ok && data && data.authenticated && data.profile) {
+          applyAuthenticatedMember(data.profile, false);
+          showToast(`Welcome back, ${data.profile.name}!`);
+          return;
+        }
+
+        if (data && data.needsPasswordSetup) {
+          setAuthMode('register');
+        }
+
+        if (portalAuthFeedback) {
+          portalAuthFeedback.classList.remove('success');
+          portalAuthFeedback.textContent =
+            (data && data.error) || 'Unable to verify your membership right now.';
+        }
+      } catch (_) {
+        if (portalAuthFeedback) {
+          portalAuthFeedback.classList.remove('success');
+          portalAuthFeedback.textContent = 'Unable to connect right now. Please try again.';
+        }
+      } finally {
+        if (portalAuthSubmitBtn) {
+          portalAuthSubmitBtn.disabled = false;
+          portalAuthSubmitBtn.textContent =
+            authMode === 'register' ? 'Create Password & Enter Portal' : 'Sign In to Member Portal';
+        }
+      }
+    });
+  }
+
+  if (quickSetPasswordForm) {
+    quickSetPasswordForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newPw = quickNewPassword ? quickNewPassword.value : '';
+      if (newPw.length < 6) {
+        showToast('Please enter a password with at least 6 characters.');
+        return;
+      }
+      if (quickSetPwBtn) {
+        quickSetPwBtn.disabled = true;
+        quickSetPwBtn.textContent = 'Saving...';
+      }
+      try {
+        const res = await fetch('/api/member-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'register',
+            email: state.subscriber.email,
+            password: newPw,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.authenticated) {
+          applyAuthenticatedMember(data.profile || state.subscriber, false);
+          showToast('Account password saved! You can now sign in anytime.');
+        } else {
+          showToast((data && data.error) || 'Could not save password right now.');
+        }
+      } catch (_) {
+        showToast('Unable to save password right now.');
+      } finally {
+        if (quickSetPwBtn) {
+          quickSetPwBtn.disabled = false;
+          quickSetPwBtn.textContent = 'Save Password';
+        }
+      }
+    });
+  }
+
+  // Restore authenticated member session for this browser tab
+  try {
+    const rawSession = sessionStorage.getItem(MEMBER_SESSION_KEY);
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession);
+      if (parsed && parsed.authenticated && parsed.profile) {
+        applyAuthenticatedMember(parsed.profile, Boolean(parsed.needsPasswordSetup));
       }
     }
   } catch (_) {}
+
+  // =========================================================================
+  // MEMBER PORTAL VIDEOS, REPLAY PLAYER & DOWNLOADABLE LIBRARY
+  // =========================================================================
+  const portalContent = window.AZUSA_PORTAL_CONTENT || null;
+  const videoPlayerModal = document.getElementById('videoPlayerModal');
+  const closeVideoModalBtn = document.getElementById('closeVideoModalBtn');
+  const videoModalMeta = document.getElementById('videoModalMeta');
+  const videoModalTitle = document.getElementById('videoModalTitle');
+  const videoEmbedStage = document.getElementById('videoEmbedStage');
+  const videoModalDesc = document.getElementById('videoModalDesc');
+  const videoModalActions = document.getElementById('videoModalActions');
+
+  function toEmbedHtml(videoUrl, title) {
+    const url = (videoUrl || '').trim();
+    if (!url) {
+      return `
+        <div class="video-placeholder-stage">
+          <h4>Video Replay Ready for Upload</h4>
+          <p>This session replay slot is live and ready. As soon as Apostle Scott’s YouTube, Vimeo, or MP4 video link is added to the portal catalog, members will watch it directly here in HD.</p>
+        </div>
+      `;
+    }
+
+    // YouTube
+    const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    if (ytMatch) {
+      return `<iframe src="https://www.youtube.com/embed/${ytMatch[1]}?rel=0&autoplay=1" title="${title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    }
+
+    // Vimeo
+    const vimeoMatch = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vimeoMatch) {
+      return `<iframe src="https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1" title="${title}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    }
+
+    // Loom
+    const loomMatch = url.match(/loom\.com\/(?:share|embed)\/([a-zA-Z0-9]+)/);
+    if (loomMatch) {
+      return `<iframe src="https://www.loom.com/embed/${loomMatch[1]}" title="${title}" allowfullscreen></iframe>`;
+    }
+
+    // Direct MP4/WebM
+    if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(url)) {
+      return `<video controls autoplay playsinline src="${url}"></video>`;
+    }
+
+    // Generic iframe fallback
+    return `<iframe src="${url}" title="${title}" allowfullscreen></iframe>`;
+  }
+
+  function openVideoPlayer(item) {
+    if (!videoPlayerModal) return;
+    if (videoModalMeta) {
+      videoModalMeta.textContent = `${item.speaker || 'The Azusa Network'}${item.duration ? ` · ${item.duration}` : ''}`;
+    }
+    if (videoModalTitle) videoModalTitle.textContent = item.title || 'Session Replay';
+    if (videoModalDesc) videoModalDesc.textContent = item.description || '';
+    if (videoEmbedStage) videoEmbedStage.innerHTML = toEmbedHtml(item.videoUrl, item.title || 'Video Replay');
+    if (videoModalActions) {
+      videoModalActions.innerHTML = '';
+      if (item.downloadUrl) {
+        const dl = document.createElement('a');
+        dl.href = item.downloadUrl;
+        dl.target = '_blank';
+        dl.rel = 'noopener noreferrer';
+        dl.className = 'btn btn-gold btn-sm';
+        dl.textContent = 'Download Study Notes / Guide';
+        videoModalActions.appendChild(dl);
+      }
+    }
+    videoPlayerModal.classList.add('open');
+    videoPlayerModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeVideoPlayer() {
+    if (!videoPlayerModal) return;
+    videoPlayerModal.classList.remove('open');
+    videoPlayerModal.setAttribute('aria-hidden', 'true');
+    if (videoEmbedStage) videoEmbedStage.innerHTML = '';
+  }
+
+  if (closeVideoModalBtn) closeVideoModalBtn.addEventListener('click', closeVideoPlayer);
+  if (videoPlayerModal) {
+    videoPlayerModal.addEventListener('click', (e) => {
+      if (e.target === videoPlayerModal) closeVideoPlayer();
+    });
+  }
+
+  // Render Portal Content from assets/portal-content.js
+  if (portalContent) {
+    const rt = portalContent.nextRoundtable;
+    if (rt) {
+      const schedEl = document.getElementById('nextRoundtableSchedule');
+      const titleEl = document.getElementById('nextRoundtableTitle');
+      const descEl = document.getElementById('nextRoundtableDesc');
+      if (schedEl) schedEl.textContent = rt.scheduleLabel;
+      if (titleEl) titleEl.textContent = rt.title;
+      if (descEl) descEl.textContent = rt.description;
+
+      const zoomBtn = document.getElementById('openZoomRoundtableBtn');
+      if (zoomBtn) {
+        zoomBtn.addEventListener('click', () => {
+          if (rt.zoomUrl) {
+            window.open(rt.zoomUrl, '_blank', 'noopener,noreferrer');
+          } else {
+            showToast('Live Zoom link will be posted here prior to the next monthly roundtable.');
+          }
+        });
+      }
+
+      const guideBtn = document.getElementById('downloadRoundtableGuideBtn');
+      if (guideBtn) {
+        guideBtn.addEventListener('click', () => {
+          if (rt.discussionGuideUrl) {
+            window.open(rt.discussionGuideUrl, '_blank', 'noopener,noreferrer');
+          } else {
+            showToast('The upcoming roundtable discussion guide PDF is being finalized.');
+          }
+        });
+      }
+    }
+
+    const replayStack = document.getElementById('replayStackContainer');
+    if (replayStack && Array.isArray(portalContent.replays)) {
+      replayStack.innerHTML = '';
+      portalContent.replays.forEach((rep) => {
+        const row = document.createElement('div');
+        row.className = 'replay-row';
+        row.innerHTML = `
+          <div>
+            <strong>${rep.title}</strong>
+            <span>${rep.speaker} · ${rep.duration}${rep.notesLabel ? ` · ${rep.notesLabel}` : ''}</span>
+          </div>
+        `;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline-navy btn-sm';
+        btn.textContent = 'Watch Replay';
+        btn.addEventListener('click', () => openVideoPlayer(rep));
+        row.appendChild(btn);
+        replayStack.appendChild(row);
+      });
+    }
+
+    const resGrid = document.getElementById('resourceGridContainer');
+    if (resGrid && Array.isArray(portalContent.resources)) {
+      resGrid.innerHTML = '';
+      portalContent.resources.forEach((resItem) => {
+        const card = document.createElement('article');
+        card.className = 'resource-box';
+        card.setAttribute('data-res-cat', resItem.category || 'governance');
+        card.innerHTML = `
+          <span class="res-category">${resItem.badge}</span>
+          <h3>${resItem.title}</h3>
+          <p>${resItem.description}</p>
+        `;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline-navy btn-sm';
+        btn.textContent = resItem.buttonLabel || 'Open Resource';
+        btn.addEventListener('click', () => {
+          if (resItem.videoUrl) {
+            openVideoPlayer({
+              title: resItem.title,
+              speaker: 'The Azusa Network Equipping Library',
+              description: resItem.description,
+              videoUrl: resItem.videoUrl,
+              downloadUrl: resItem.fileUrl,
+            });
+          } else if (resItem.fileUrl) {
+            window.open(resItem.fileUrl, '_blank', 'noopener,noreferrer');
+          } else {
+            showToast(`"${resItem.title}" file is ready to be linked once uploaded by leadership.`);
+          }
+        });
+        card.appendChild(btn);
+        resGrid.appendChild(card);
+      });
+
+      // Re-bind category filter pills to dynamically rendered resource cards
+      const dynamicResourceCards = resGrid.querySelectorAll('[data-res-cat]');
+      document.querySelectorAll('[data-filter-res]').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          const cat = pill.getAttribute('data-filter-res');
+          dynamicResourceCards.forEach((item) => {
+            const matches = cat === 'all' || item.getAttribute('data-res-cat') === cat;
+            item.classList.toggle('hidden', !matches);
+          });
+        });
+      });
+    }
+  }
+
+  // Schedule 1-on-1 Elder Counsel -> Sends request to leadership quietly
+  const requestElderCallBtn = document.getElementById('requestElderCallBtn');
+  if (requestElderCallBtn) {
+    requestElderCallBtn.addEventListener('click', async () => {
+      requestElderCallBtn.disabled = true;
+      requestElderCallBtn.textContent = 'Sending Request...';
+      await sendToWebhook({
+        name: state.subscriber.name || 'ANCM Member',
+        company: state.subscriber.org || 'Azusa Network Member',
+        email: state.subscriber.email || '',
+        projectType: 'elder-counsel-request',
+        message: `Member ${state.subscriber.name} (${state.subscriber.memberId}) requested a 1-on-1 Elder Counsel call from the Member Portal.`,
+      });
+      requestElderCallBtn.disabled = false;
+      requestElderCallBtn.textContent = 'Request Sent ✓';
+      showToast('Elder Counsel request sent! Our leadership office will reach out with available times.');
+    });
+  }
+
+  // =========================================================================
+  // OFFICIAL PRINTABLE GOOD STANDING CERTIFICATE MODAL
+  // =========================================================================
+  const certificateModal = document.getElementById('certificateModal');
+  const closeCertModalBtn = document.getElementById('closeCertModalBtn');
+  const closeCertBottomBtn = document.getElementById('closeCertBottomBtn');
+  const printCertificateBtn = document.getElementById('printCertificateBtn');
+
+  function openCertificateModal() {
+    if (!certificateModal) return;
+    const certCfg = (portalContent && portalContent.certificate) || {};
+    const tierInfo = TIER_CATALOG[state.subscriber.tier] || TIER_CATALOG.minister;
+
+    const nameEl = document.getElementById('certRecipientName');
+    const ministryEl = document.getElementById('certMinistryName');
+    const levelEl = document.getElementById('certLevelName');
+    const idEl = document.getElementById('certMemberId');
+    const termEl = document.getElementById('certValidTerm');
+    const dateEl = document.getElementById('certIssuedDate');
+    const sigGraphicEl = document.getElementById('certSignatureGraphic');
+    const overseerNameEl = document.getElementById('certOverseerName');
+    const overseerTitleEl = document.getElementById('certOverseerTitle');
+
+    if (nameEl) nameEl.textContent = state.subscriber.name || 'ANCM Affiliate Member';
+    if (ministryEl) ministryEl.textContent = state.subscriber.org || 'Azusa Network Affiliate';
+    if (levelEl) levelEl.textContent = state.subscriber.tierName || tierInfo.name;
+    if (idEl) idEl.textContent = state.subscriber.memberId || 'ANCM-2026';
+    if (termEl) termEl.textContent = certCfg.validTerm || '2026–2027 Good Standing Term';
+    if (dateEl) {
+      dateEl.textContent = new Date().toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+    if (sigGraphicEl) {
+      if (certCfg.overseerSignatureImageUrl) {
+        sigGraphicEl.innerHTML = `<img src="${certCfg.overseerSignatureImageUrl}" alt="Overseer Signature" />`;
+      } else {
+        sigGraphicEl.textContent = 'Dr. Scott & Michelle Reece';
+      }
+    }
+    if (overseerNameEl && certCfg.overseerNameLine) overseerNameEl.textContent = certCfg.overseerNameLine;
+    if (overseerTitleEl && certCfg.overseerTitleLine) overseerTitleEl.textContent = certCfg.overseerTitleLine;
+
+    certificateModal.classList.add('open');
+    certificateModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeCertificateModal() {
+    if (!certificateModal) return;
+    certificateModal.classList.remove('open');
+    certificateModal.setAttribute('aria-hidden', 'true');
+  }
+
+  document.querySelectorAll('[data-open-certificate]').forEach((btn) => {
+    btn.addEventListener('click', openCertificateModal);
+  });
+  if (closeCertModalBtn) closeCertModalBtn.addEventListener('click', closeCertificateModal);
+  if (closeCertBottomBtn) closeCertBottomBtn.addEventListener('click', closeCertificateModal);
+  if (certificateModal) {
+    certificateModal.addEventListener('click', (e) => {
+      if (e.target === certificateModal) closeCertificateModal();
+    });
+  }
+  if (printCertificateBtn) {
+    printCertificateBtn.addEventListener('click', () => window.print());
+  }
 
   // Self-Service Stripe Customer Billing Portal (Manage Card, Receipts, or Cancel)
   const stripePortalForm = document.getElementById('stripePortalForm');
@@ -1335,7 +1789,7 @@
     const emailToUse = (emailInputVal || (stripePortalEmail ? stripePortalEmail.value : '') || '').trim();
     if (!savedSessionId && !emailToUse) {
       if (stripePortalFeedback) {
-        stripePortalFeedback.textContent = 'Please enter the email address associated with your Stripe membership.';
+        stripePortalFeedback.textContent = 'Please enter the email address associated with your membership.';
       }
       if (stripePortalEmail) stripePortalEmail.focus();
       return;
@@ -1343,10 +1797,10 @@
 
     if (stripePortalSubmitBtn) {
       stripePortalSubmitBtn.disabled = true;
-      stripePortalSubmitBtn.textContent = 'Opening Stripe Portal...';
+      stripePortalSubmitBtn.textContent = 'Opening Billing Portal...';
     }
     if (stripePortalFeedback) {
-      stripePortalFeedback.textContent = 'Connecting to Stripe Billing Portal...';
+      stripePortalFeedback.textContent = 'Connecting to Billing Portal...';
     }
 
     try {
@@ -1365,16 +1819,16 @@
       }
       if (stripePortalFeedback) {
         stripePortalFeedback.textContent =
-          (data && data.error) || 'Unable to open Stripe Billing Portal right now.';
+          (data && data.error) || 'Unable to open Billing Portal right now.';
       }
     } catch (_) {
       if (stripePortalFeedback) {
-        stripePortalFeedback.textContent = 'Unable to connect to Stripe Billing Portal right now.';
+        stripePortalFeedback.textContent = 'Unable to connect to Billing Portal right now.';
       }
     } finally {
       if (stripePortalSubmitBtn) {
         stripePortalSubmitBtn.disabled = false;
-        stripePortalSubmitBtn.textContent = 'Open Stripe Billing Portal';
+        stripePortalSubmitBtn.textContent = 'Open Billing Portal';
       }
     }
   }
@@ -1433,13 +1887,28 @@
     }
     if (checkoutStatus === 'success') {
       unlockSite();
-      if (returnedTier && TIER_CATALOG[returnedTier]) {
-        state.selectedTier = returnedTier;
-        const tierInfo = TIER_CATALOG[returnedTier];
-        const portalTierBadge = document.getElementById('portalTierBadge');
-        if (portalTierBadge) portalTierBadge.textContent = tierInfo.shortBadge;
-      }
       setView('portal');
+      if (returnedSessionId && returnedSessionId.startsWith('cs_')) {
+        fetch('/api/member-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'session', sessionId: returnedSessionId }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.authenticated && data.profile) {
+              applyAuthenticatedMember(data.profile, Boolean(data.needsPasswordSetup));
+            }
+          })
+          .catch(() => {});
+      } else {
+        try {
+          const savedProfileRaw = localStorage.getItem('azusa_subscriber_profile');
+          if (savedProfileRaw) {
+            applyAuthenticatedMember(JSON.parse(savedProfileRaw), true);
+          }
+        } catch (_) {}
+      }
       showToast(
         `Application & payment confirmed${returnedAppId ? ` (${returnedAppId})` : ''}! Welcome to The Azusa Network.`
       );
