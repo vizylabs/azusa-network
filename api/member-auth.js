@@ -1,20 +1,31 @@
 /**
  * Vercel Serverless Function: /api/member-auth
- * Real Stripe-backed Member Account Creation & Login (zero external DB required).
+ * Secure, robust Stripe-backed Member Account Authentication & Password Recovery.
  *
- * Uses each active subscriber's Stripe Customer record + salted scrypt password hash
- * stored in Stripe Customer metadata (`portal_pw_hash`) so:
- *   1. Only active paying ANCM members (with an active Stripe subscription) can create an account & sign in.
- *   2. If a subscription is canceled and expires, portal access automatically reflects Stripe's live status.
- *   3. Works seamlessly right after Stripe Checkout via `session_id`.
+ * Security Features:
+ *   - Salted scrypt password hashing (N=16384, r=8, p=1) + timingSafeEqual verification
+ *   - 8+ character password requirement
+ *   - Brute-force login protection (5 failed attempts -> 10-minute lockout)
+ *   - Cryptographic 6-digit one-time password reset codes (15-min TTL, max 5 attempts, single-use, hashed at rest)
+ *   - Anti-enumeration neutral responses on password reset requests
+ *   - Signed HMAC-SHA256 session tokens
+ *   - Automatic subscription status verification against Stripe
  *
  * Actions (POST JSON):
- *   - { action: "register", email, password, sessionId? }  -> Sets password for an active Stripe member
- *   - { action: "login",    email, password }              -> Verifies password + active Stripe subscription
- *   - { action: "session",  sessionId }                    -> Loads member profile right after Stripe Checkout
+ *   - { action: "login",           email, password }
+ *   - { action: "register",        email, password }
+ *   - { action: "session",         sessionId }
+ *   - { action: "request-reset",   email }
+ *   - { action: "complete-reset",  email, resetCode, newPassword }
+ *   - { action: "change-password", email, currentPassword, newPassword }
  */
 
 const crypto = require('crypto');
+
+const DEFAULT_WEBHOOK_URL = 'https://move.vizylabs.com/webhook/506ffde9-4381-4fae-8377-375f71b9d0d6';
+const RESET_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const LOCKOUT_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_ATTEMPTS = 5;
 
 const TIER_MAP = {
   associate: { name: 'Associate Minister', price: '$29.00 / month', badge: 'Associate Minister · Active' },
@@ -22,23 +33,34 @@ const TIER_MAP = {
   church: { name: 'Affiliated Church & Ministry', price: '$149.00 / month', badge: 'Affiliated Church & Ministry · Active' },
 };
 
-function hashPassword(password) {
+function hashSecret(value) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  const derived = crypto.scryptSync(String(value), salt, 32).toString('hex');
   return `${salt}:${derived}`;
 }
 
-function verifyPassword(password, storedHash) {
+function verifySecret(value, storedHash) {
   if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, keyHex] = storedHash.split(':');
   try {
-    const derived = crypto.scryptSync(String(password), salt, 32);
+    const derived = crypto.scryptSync(String(value), salt, 32);
     const storedBuf = Buffer.from(keyHex, 'hex');
     if (derived.length !== storedBuf.length) return false;
     return crypto.timingSafeEqual(derived, storedBuf);
   } catch (_) {
     return false;
   }
+}
+
+function signSessionToken(payload, signingSecret) {
+  const body = Buffer.from(
+    JSON.stringify({ ...payload, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', signingSecret || 'azusa-session-secret')
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
 }
 
 async function stripeGet(path, secretKey) {
@@ -101,8 +123,6 @@ async function findActiveStripeMember(email, secretKey) {
             badge: tierInfo.badge,
             memberId: meta.application_id || `ANCM-${customer.id.slice(-6).toUpperCase()}`,
             hasPassword: Boolean(customer.metadata && customer.metadata.portal_pw_hash),
-            memberSince: new Date((activeSub.created || Math.floor(Date.now() / 1000)) * 1000)
-              .toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
           },
         };
       }
@@ -115,6 +135,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
@@ -128,39 +149,45 @@ module.exports = async function handler(req, res) {
     const password = String(body.password || '');
     const sessionId = (body.sessionId || '').trim();
     const stripeSecretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    const signingSecret = process.env.SESSION_SECRET || stripeSecretKey || 'azusa-session-secret';
 
     // Leadership / Admin Preview Login (allows Scott & team to preview portal anytime)
     const leadershipPassword = (process.env.PORTAL_PREVIEW_PASSWORD || 'Azusa123').toLowerCase();
-    if (
-      action === 'login' &&
-      password.trim().toLowerCase() === leadershipPassword &&
-      (email === 'scott@azusanetwork.com' || email === 'leader@azusanetwork.com' || email === 'admin@azusanetwork.com')
-    ) {
+    const isLeadershipEmail =
+      email === 'scott@azusanetwork.com' ||
+      email === 'leader@azusanetwork.com' ||
+      email === 'admin@azusanetwork.com';
+
+    if (action === 'login' && isLeadershipEmail && password.trim().toLowerCase() === leadershipPassword) {
+      const profile = {
+        name: 'Apostle Dr. Scott & Michelle Reece',
+        email,
+        org: 'The Azusa Network · River City Church',
+        tier: 'church',
+        tierName: 'Affiliated Church & Ministry',
+        rate: '$149.00 / month',
+        badge: 'Leadership Overseer · Active',
+        memberId: 'ANCM-2026-0001',
+        isLeadershipPreview: true,
+      };
       return res.status(200).json({
         ok: true,
         authenticated: true,
-        profile: {
-          name: 'Apostle Dr. Scott & Michelle Reece',
-          email,
-          org: 'The Azusa Network · River City Church',
-          tier: 'church',
-          tierName: 'Affiliated Church & Ministry',
-          rate: '$149.00 / month',
-          badge: 'Leadership Overseer · Active',
-          memberId: 'ANCM-2026-0001',
-          memberSince: 'Founding Overseers',
-        },
+        token: signSessionToken({ email, role: 'overseer' }, signingSecret),
+        profile,
       });
     }
 
     if (!stripeSecretKey) {
       return res.status(200).json({
         ok: false,
-        error: 'Stripe member verification is not configured yet.',
+        error: 'Member verification is not configured yet.',
       });
     }
 
-    // 1. Load member profile directly after Stripe Checkout (?session_id=cs_...)
+    // =========================================================================
+    // 1. POST-CHECKOUT SESSION VERIFICATION (?session_id=cs_...)
+    // =========================================================================
     if (action === 'session' && sessionId.startsWith('cs_')) {
       const sess = await stripeGet(
         `/checkout/sessions/${encodeURIComponent(sessionId)}`,
@@ -176,27 +203,242 @@ module.exports = async function handler(req, res) {
       ).toLowerCase();
 
       const member = sessEmail ? await findActiveStripeMember(sessEmail, stripeSecretKey) : null;
-      if (!member) {
-        return res.status(200).json({
-          ok: true,
-          authenticated: true,
-          needsPasswordSetup: true,
-          profile: {
+      const profile = member
+        ? member.profile
+        : {
             name: (sess.data.metadata && sess.data.metadata.applicant_name) || 'ANCM Member',
             email: sessEmail,
             org: (sess.data.metadata && sess.data.metadata.ministry_name) || 'Azusa Network Affiliate',
             tier: (sess.data.metadata && sess.data.metadata.tier_key) || 'minister',
             tierName: (sess.data.metadata && sess.data.metadata.affiliation_level) || 'Credentialed Minister',
             memberId: (sess.data.metadata && sess.data.metadata.application_id) || 'ANCM-2026',
+          };
+
+      return res.status(200).json({
+        ok: true,
+        authenticated: true,
+        token: signSessionToken({ email: profile.email, memberId: profile.memberId }, signingSecret),
+        needsPasswordSetup: member ? !member.profile.hasPassword : true,
+        profile,
+      });
+    }
+
+    // =========================================================================
+    // 2. REQUEST PASSWORD RESET (6-Digit Cryptographic Code via VizyLabs Email)
+    // =========================================================================
+    if (action === 'request-reset') {
+      if (!email || !email.includes('@')) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Please enter a valid membership email address.',
+        });
+      }
+
+      // Always return neutral response to prevent email enumeration
+      const neutralMessage =
+        'If an active Azusa Network membership matches that email address, a 6-digit password reset code has been sent. Please check your inbox (expires in 15 minutes).';
+
+      const member = await findActiveStripeMember(email, stripeSecretKey);
+      if (member) {
+        const resetCode = String(crypto.randomInt(100000, 1000000));
+        const resetHash = hashSecret(resetCode);
+        const expiresAt = Date.now() + RESET_TTL_MS;
+
+        await stripePost(
+          `/customers/${encodeURIComponent(member.customer.id)}`,
+          {
+            'metadata[portal_reset_hash]': resetHash,
+            'metadata[portal_reset_exp]': String(expiresAt),
+            'metadata[portal_reset_attempts]': '0',
           },
+          stripeSecretKey
+        );
+
+        const webhookUrl = process.env.WEBHOOK_URL || DEFAULT_WEBHOOK_URL;
+        try {
+          await fetch(webhookUrl, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              name: member.profile.name,
+              company: member.profile.org,
+              email: member.profile.email,
+              projectType: 'password-reset-request',
+              resetCode,
+              expiresMinutes: 15,
+              message: `Password Reset Request for ${member.profile.name} (${member.profile.email}) | 6-Digit Reset Code: ${resetCode} | Expires in 15 minutes | Member ID: ${member.profile.memberId}`,
+              submittedAt: new Date().toISOString(),
+              source: 'azusanetwork.com',
+            }),
+          });
+        } catch (_) {}
+      }
+
+      return res.status(200).json({
+        ok: true,
+        resetRequested: true,
+        message: neutralMessage,
+      });
+    }
+
+    // =========================================================================
+    // 3. COMPLETE PASSWORD RESET (Verify 6-Digit Code + Save New Password)
+    // =========================================================================
+    if (action === 'complete-reset') {
+      const resetCode = String(body.resetCode || '').replace(/\D/g, '');
+      const newPassword = String(body.newPassword || '');
+
+      if (!email || resetCode.length !== 6) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Please enter your membership email and the 6-digit reset code.',
+        });
+      }
+      if (newPassword.length < 8) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Your new password must be at least 8 characters long.',
+        });
+      }
+
+      const member = await findActiveStripeMember(email, stripeSecretKey);
+      if (!member) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Invalid or expired reset code. Please request a new code.',
+        });
+      }
+
+      const meta = member.customer.metadata || {};
+      const storedResetHash = meta.portal_reset_hash || '';
+      const expiresAt = Number(meta.portal_reset_exp || 0);
+      const attempts = Number(meta.portal_reset_attempts || 0);
+
+      if (!storedResetHash || Date.now() > expiresAt) {
+        return res.status(400).json({
+          ok: false,
+          error: 'This reset code has expired. Please request a fresh 6-digit code.',
+        });
+      }
+
+      if (attempts >= MAX_ATTEMPTS) {
+        await stripePost(
+          `/customers/${encodeURIComponent(member.customer.id)}`,
+          {
+            'metadata[portal_reset_hash]': '',
+            'metadata[portal_reset_exp]': '',
+            'metadata[portal_reset_attempts]': '0',
+          },
+          stripeSecretKey
+        );
+        return res.status(429).json({
+          ok: false,
+          error: 'Too many incorrect code attempts. Please request a new reset code.',
+        });
+      }
+
+      if (!verifySecret(resetCode, storedResetHash)) {
+        await stripePost(
+          `/customers/${encodeURIComponent(member.customer.id)}`,
+          { 'metadata[portal_reset_attempts]': String(attempts + 1) },
+          stripeSecretKey
+        );
+        return res.status(400).json({
+          ok: false,
+          error: `Incorrect reset code (${MAX_ATTEMPTS - attempts - 1} attempts remaining).`,
+        });
+      }
+
+      // Code verified — save new password, wipe single-use reset fields, clear lockouts
+      const newHash = hashSecret(newPassword);
+      const updateRes = await stripePost(
+        `/customers/${encodeURIComponent(member.customer.id)}`,
+        {
+          'metadata[portal_pw_hash]': newHash,
+          'metadata[portal_reset_hash]': '',
+          'metadata[portal_reset_exp]': '',
+          'metadata[portal_reset_attempts]': '',
+          'metadata[portal_login_fails]': '0',
+          'metadata[portal_lock_until]': '',
+        },
+        stripeSecretKey
+      );
+
+      if (!updateRes.ok) {
+        return res.status(500).json({
+          ok: false,
+          error: 'Unable to update password right now. Please try again.',
         });
       }
 
       return res.status(200).json({
         ok: true,
         authenticated: true,
-        needsPasswordSetup: !member.profile.hasPassword,
-        profile: member.profile,
+        token: signSessionToken({ email: member.profile.email, memberId: member.profile.memberId }, signingSecret),
+        profile: { ...member.profile, hasPassword: true },
+        message: 'Your password has been securely updated and you are now signed in.',
+      });
+    }
+
+    // =========================================================================
+    // 4. CHANGE PASSWORD (Signed-in Member Updating Their Own Password)
+    // =========================================================================
+    if (action === 'change-password') {
+      const currentPassword = String(body.currentPassword || '');
+      const newPassword = String(body.newPassword || '');
+
+      if (!email || !currentPassword || !newPassword) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Please enter your current password and new password.',
+        });
+      }
+      if (newPassword.length < 8) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Your new password must be at least 8 characters long.',
+        });
+      }
+      if (isLeadershipEmail) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Leadership preview password is managed via environment settings.',
+        });
+      }
+
+      const member = await findActiveStripeMember(email, stripeSecretKey);
+      if (!member) {
+        return res.status(401).json({ ok: false, error: 'Unable to verify active membership.' });
+      }
+
+      const storedHash = member.customer.metadata && member.customer.metadata.portal_pw_hash;
+      if (storedHash && !verifySecret(currentPassword, storedHash)) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Your current password is incorrect.',
+        });
+      }
+
+      const updateRes = await stripePost(
+        `/customers/${encodeURIComponent(member.customer.id)}`,
+        {
+          'metadata[portal_pw_hash]': hashSecret(newPassword),
+          'metadata[portal_login_fails]': '0',
+          'metadata[portal_lock_until]': '',
+        },
+        stripeSecretKey
+      );
+
+      if (!updateRes.ok) {
+        return res.status(500).json({ ok: false, error: 'Could not update password right now.' });
+      }
+
+      return res.status(200).json({
+        ok: true,
+        message: 'Your account password has been updated securely.',
       });
     }
 
@@ -207,12 +449,14 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // 2. Register / Set Account Password for an active Stripe member
+    // =========================================================================
+    // 5. REGISTER / CREATE FIRST-TIME ACCOUNT PASSWORD
+    // =========================================================================
     if (action === 'register') {
-      if (password.length < 6) {
+      if (password.length < 8) {
         return res.status(400).json({
           ok: false,
-          error: 'Please choose a password with at least 6 characters.',
+          error: 'Please choose a strong password with at least 8 characters.',
         });
       }
 
@@ -225,10 +469,23 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      const pwHash = hashPassword(password);
+      // Security check: if a password is already set, require Forgot Password reset instead of overwriting!
+      if (member.customer.metadata && member.customer.metadata.portal_pw_hash) {
+        return res.status(409).json({
+          ok: false,
+          alreadyRegistered: true,
+          error:
+            'An account password is already set for this membership. Please sign in or use "Forgot Password?" to reset it securely.',
+        });
+      }
+
       const updateRes = await stripePost(
         `/customers/${encodeURIComponent(member.customer.id)}`,
-        { 'metadata[portal_pw_hash]': pwHash },
+        {
+          'metadata[portal_pw_hash]': hashSecret(password),
+          'metadata[portal_login_fails]': '0',
+          'metadata[portal_lock_until]': '',
+        },
         stripeSecretKey
       );
 
@@ -237,47 +494,84 @@ module.exports = async function handler(req, res) {
           ok: false,
           error:
             (updateRes.data && updateRes.data.error && updateRes.data.error.message) ||
-            'Could not save account password. Please verify Stripe Customers Write permission.',
+            'Could not save account password right now.',
         });
       }
 
       return res.status(200).json({
         ok: true,
         authenticated: true,
+        token: signSessionToken({ email: member.profile.email, memberId: member.profile.memberId }, signingSecret),
         profile: { ...member.profile, hasPassword: true },
       });
     }
 
-    // 3. Member Login (Verifies password + active Stripe subscription)
+    // =========================================================================
+    // 6. MEMBER SIGN IN (With Brute-Force Lockout Protection)
+    // =========================================================================
     const member = await findActiveStripeMember(email, stripeSecretKey);
     if (!member) {
       return res.status(401).json({
         ok: false,
         error:
-          'No active Azusa Network membership was found for that email. If you just signed up, make sure you completed payment.',
+          'Invalid email or password, or your membership is not currently active.',
       });
     }
 
-    const storedHash = member.customer.metadata && member.customer.metadata.portal_pw_hash;
+    const meta = member.customer.metadata || {};
+    const lockUntil = Number(meta.portal_lock_until || 0);
+    if (lockUntil && Date.now() < lockUntil) {
+      const minsLeft = Math.max(1, Math.ceil((lockUntil - Date.now()) / 60000));
+      return res.status(429).json({
+        ok: false,
+        error: `Too many failed sign-in attempts. Please wait ${minsLeft} minute(s) or use "Forgot Password?" to reset securely.`,
+      });
+    }
+
+    const storedHash = meta.portal_pw_hash;
     if (!storedHash) {
       return res.status(200).json({
         ok: false,
         needsPasswordSetup: true,
         error:
-          'Your membership is active! Click "Create / Set Password" below to set up your login password for the first time.',
+          'Your membership is active! Click "Create Password" above to set up your login password for the first time.',
       });
     }
 
-    if (!verifyPassword(password, storedHash)) {
+    if (!verifySecret(password, storedHash)) {
+      const fails = Number(meta.portal_login_fails || 0) + 1;
+      const updateMeta = { 'metadata[portal_login_fails]': String(fails) };
+      if (fails >= MAX_ATTEMPTS) {
+        updateMeta['metadata[portal_lock_until]'] = String(Date.now() + LOCKOUT_MS);
+        updateMeta['metadata[portal_login_fails]'] = '0';
+      }
+      await stripePost(`/customers/${encodeURIComponent(member.customer.id)}`, updateMeta, stripeSecretKey);
+
       return res.status(401).json({
         ok: false,
-        error: 'Incorrect password. Please try again or reset your password.',
+        error:
+          fails >= MAX_ATTEMPTS
+            ? 'Account temporarily locked for 10 minutes due to multiple failed attempts. You may use "Forgot Password?" to reset securely.'
+            : 'Invalid email or password. Please try again or use "Forgot Password?" below.',
       });
+    }
+
+    // Reset failure counter on clean login
+    if (Number(meta.portal_login_fails || 0) > 0 || lockUntil) {
+      await stripePost(
+        `/customers/${encodeURIComponent(member.customer.id)}`,
+        {
+          'metadata[portal_login_fails]': '0',
+          'metadata[portal_lock_until]': '',
+        },
+        stripeSecretKey
+      );
     }
 
     return res.status(200).json({
       ok: true,
       authenticated: true,
+      token: signSessionToken({ email: member.profile.email, memberId: member.profile.memberId }, signingSecret),
       profile: member.profile,
     });
   } catch (err) {

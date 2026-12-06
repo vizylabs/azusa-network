@@ -1253,7 +1253,25 @@
   const portalAuthSubmitBtn = document.getElementById('portalAuthSubmitBtn');
   const portalAuthFeedback = document.getElementById('portalAuthFeedback');
   const authModeTabs = document.querySelectorAll('[data-auth-mode]');
-  const portalSignOutBtn = document.getElementById('portalSignOutBtn');
+  const authModeTabsWrap = document.getElementById('authModeTabsWrap');
+  const openForgotPwBtn = document.getElementById('openForgotPwBtn');
+  const portalResetPanel = document.getElementById('portalResetPanel');
+  const backToSignInBtn = document.getElementById('backToSignInBtn');
+  const resetRequestForm = document.getElementById('resetRequestForm');
+  const resetEmailInput = document.getElementById('resetEmailInput');
+  const resetRequestBtn = document.getElementById('resetRequestBtn');
+  const resetCompleteForm = document.getElementById('resetCompleteForm');
+  const resetCodeInput = document.getElementById('resetCodeInput');
+  const resetNewPwInput = document.getElementById('resetNewPwInput');
+  const resetConfirmPwInput = document.getElementById('resetConfirmPwInput');
+  const resetCompleteBtn = document.getElementById('resetCompleteBtn');
+  const portalResetFeedback = document.getElementById('portalResetFeedback');
+  const changePasswordForm = document.getElementById('changePasswordForm');
+  const changeCurrentPw = document.getElementById('changeCurrentPw');
+  const changeNewPw = document.getElementById('changeNewPw');
+  const changeConfirmPw = document.getElementById('changeConfirmPw');
+  const changePwSubmitBtn = document.getElementById('changePwSubmitBtn');
+  const changePwFeedback = document.getElementById('changePwFeedback');
   const postCheckoutPasswordBanner = document.getElementById('postCheckoutPasswordBanner');
   const quickSetPasswordForm = document.getElementById('quickSetPasswordForm');
   const quickNewPassword = document.getElementById('quickNewPassword');
@@ -1261,7 +1279,7 @@
 
   let authMode = 'login'; // 'login' | 'register'
 
-  function applyAuthenticatedMember(profile, needsPasswordSetup = false) {
+  function applyAuthenticatedMember(profile, needsPasswordSetup = false, sessionToken = '') {
     if (!profile) return;
     const tierInfo = TIER_CATALOG[profile.tier] || TIER_CATALOG.minister;
     const rateString = profile.rate || `$${tierInfo.monthly}.00 / month`;
@@ -1276,10 +1294,17 @@
       memberId: profile.memberId || 'ANCM-2026',
     };
 
+    document.body.classList.add('member-signed-in');
+
     try {
       sessionStorage.setItem(
         MEMBER_SESSION_KEY,
-        JSON.stringify({ authenticated: true, profile: state.subscriber, needsPasswordSetup })
+        JSON.stringify({
+          authenticated: true,
+          token: sessionToken || '',
+          profile: state.subscriber,
+          needsPasswordSetup,
+        })
       );
       localStorage.setItem('azusa_subscriber_profile', JSON.stringify(state.subscriber));
     } catch (_) {}
@@ -1313,8 +1338,11 @@
   }
 
   function signOutMember() {
+    document.body.classList.remove('member-signed-in');
     try {
       sessionStorage.removeItem(MEMBER_SESSION_KEY);
+      localStorage.removeItem('azusa_subscriber_profile');
+      localStorage.removeItem('azusa_stripe_session_id');
     } catch (_) {}
     if (portalAuthedShell) portalAuthedShell.classList.add('hidden');
     if (portalAuthGate) portalAuthGate.classList.remove('hidden');
@@ -1324,9 +1352,37 @@
       portalAuthFeedback.textContent = '';
       portalAuthFeedback.classList.remove('success');
     }
+    if (primaryNav) primaryNav.classList.remove('mobile-open');
+    closeResetPanel();
+  }
+
+  function openResetPanel() {
+    if (portalAuthForm) portalAuthForm.classList.add('hidden');
+    if (authModeTabsWrap) authModeTabsWrap.classList.add('hidden');
+    if (portalResetPanel) portalResetPanel.classList.remove('hidden');
+    if (resetCompleteForm) resetCompleteForm.classList.add('hidden');
+    if (portalResetFeedback) {
+      portalResetFeedback.textContent = '';
+      portalResetFeedback.classList.remove('success');
+    }
+    if (resetEmailInput && portalAuthEmail && portalAuthEmail.value.trim()) {
+      resetEmailInput.value = portalAuthEmail.value.trim();
+    }
+    if (resetEmailInput) resetEmailInput.focus();
+  }
+
+  function closeResetPanel() {
+    if (portalResetPanel) portalResetPanel.classList.add('hidden');
+    if (authModeTabsWrap) authModeTabsWrap.classList.remove('hidden');
+    if (portalAuthForm) portalAuthForm.classList.remove('hidden');
+    if (portalResetFeedback) {
+      portalResetFeedback.textContent = '';
+      portalResetFeedback.classList.remove('success');
+    }
   }
 
   function setAuthMode(mode) {
+    closeResetPanel();
     authMode = mode === 'register' ? 'register' : 'login';
     authModeTabs.forEach((tab) => {
       const active = tab.getAttribute('data-auth-mode') === authMode;
@@ -1336,9 +1392,12 @@
     if (portalAuthConfirmWrap) {
       portalAuthConfirmWrap.classList.toggle('hidden', authMode !== 'register');
     }
+    if (openForgotPwBtn) {
+      openForgotPwBtn.classList.toggle('hidden', authMode !== 'login');
+    }
     if (portalAuthPasswordLabel) {
       portalAuthPasswordLabel.textContent =
-        authMode === 'register' ? 'Create Account Password (6+ characters) *' : 'Account Password *';
+        authMode === 'register' ? 'Create Account Password (8+ characters) *' : 'Account Password *';
     }
     if (portalAuthSubmitBtn) {
       portalAuthSubmitBtn.textContent =
@@ -1354,10 +1413,208 @@
     tab.addEventListener('click', () => setAuthMode(tab.getAttribute('data-auth-mode')));
   });
 
-  if (portalSignOutBtn) {
-    portalSignOutBtn.addEventListener('click', () => {
+  if (openForgotPwBtn) openForgotPwBtn.addEventListener('click', openResetPanel);
+  if (backToSignInBtn) backToSignInBtn.addEventListener('click', closeResetPanel);
+
+  document.querySelectorAll('[data-member-signout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
       signOutMember();
-      showToast('Signed out of the Member Portal.');
+      showToast('You have been securely signed out.');
+    });
+  });
+
+  document.querySelectorAll('[data-open-portal-direct]').forEach((btn) => {
+    btn.addEventListener('click', () => setView('portal'));
+  });
+
+  // Step A: Request 6-digit password reset code
+  if (resetRequestForm) {
+    resetRequestForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = resetEmailInput ? resetEmailInput.value.trim() : '';
+      if (!email || !email.includes('@')) {
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = 'Please enter a valid membership email address.';
+        }
+        return;
+      }
+
+      if (resetRequestBtn) {
+        resetRequestBtn.disabled = true;
+        resetRequestBtn.textContent = 'Sending Reset Code...';
+      }
+
+      try {
+        const res = await fetch('/api/member-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'request-reset', email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.ok) {
+          if (portalResetFeedback) {
+            portalResetFeedback.classList.add('success');
+            portalResetFeedback.textContent =
+              data.message || 'If an active membership matches that email, a 6-digit reset code has been sent.';
+          }
+          if (resetCompleteForm) resetCompleteForm.classList.remove('hidden');
+          if (resetCodeInput) resetCodeInput.focus();
+        } else if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = (data && data.error) || 'Unable to send reset code right now.';
+        }
+      } catch (_) {
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = 'Unable to connect right now. Please try again.';
+        }
+      } finally {
+        if (resetRequestBtn) {
+          resetRequestBtn.disabled = false;
+          resetRequestBtn.textContent = 'Resend 6-Digit Reset Code';
+        }
+      }
+    });
+  }
+
+  // Step B: Verify 6-digit code & set new password
+  if (resetCompleteForm) {
+    resetCompleteForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = resetEmailInput ? resetEmailInput.value.trim() : '';
+      const resetCode = resetCodeInput ? resetCodeInput.value.replace(/\D/g, '') : '';
+      const newPassword = resetNewPwInput ? resetNewPwInput.value : '';
+      const confirmPw = resetConfirmPwInput ? resetConfirmPwInput.value : '';
+
+      if (resetCode.length !== 6) {
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = 'Please enter the full 6-digit reset code.';
+        }
+        return;
+      }
+      if (newPassword.length < 8) {
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = 'Your new password must be at least 8 characters long.';
+        }
+        return;
+      }
+      if (newPassword !== confirmPw) {
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = 'New passwords do not match. Please re-enter.';
+        }
+        return;
+      }
+
+      if (resetCompleteBtn) {
+        resetCompleteBtn.disabled = true;
+        resetCompleteBtn.textContent = 'Updating Password...';
+      }
+
+      try {
+        const res = await fetch('/api/member-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'complete-reset', email, resetCode, newPassword }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.authenticated && data.profile) {
+          resetCompleteForm.reset();
+          closeResetPanel();
+          applyAuthenticatedMember(data.profile, false, data.token || '');
+          showToast('Password updated securely! Welcome back to The Azusa Network.');
+          return;
+        }
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = (data && data.error) || 'Invalid or expired reset code.';
+        }
+      } catch (_) {
+        if (portalResetFeedback) {
+          portalResetFeedback.classList.remove('success');
+          portalResetFeedback.textContent = 'Unable to update password right now.';
+        }
+      } finally {
+        if (resetCompleteBtn) {
+          resetCompleteBtn.disabled = false;
+          resetCompleteBtn.textContent = 'Reset Password & Sign In';
+        }
+      }
+    });
+  }
+
+  // In-Portal Change Password (Authenticated Members)
+  if (changePasswordForm) {
+    changePasswordForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const currentPassword = changeCurrentPw ? changeCurrentPw.value : '';
+      const newPassword = changeNewPw ? changeNewPw.value : '';
+      const confirmPw = changeConfirmPw ? changeConfirmPw.value : '';
+
+      if (!currentPassword || !newPassword) {
+        if (changePwFeedback) {
+          changePwFeedback.classList.remove('success');
+          changePwFeedback.textContent = 'Please enter both your current password and new password.';
+        }
+        return;
+      }
+      if (newPassword.length < 8) {
+        if (changePwFeedback) {
+          changePwFeedback.classList.remove('success');
+          changePwFeedback.textContent = 'Your new password must be at least 8 characters long.';
+        }
+        return;
+      }
+      if (newPassword !== confirmPw) {
+        if (changePwFeedback) {
+          changePwFeedback.classList.remove('success');
+          changePwFeedback.textContent = 'New passwords do not match.';
+        }
+        return;
+      }
+
+      if (changePwSubmitBtn) {
+        changePwSubmitBtn.disabled = true;
+        changePwSubmitBtn.textContent = 'Updating...';
+      }
+
+      try {
+        const res = await fetch('/api/member-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'change-password',
+            email: state.subscriber.email,
+            currentPassword,
+            newPassword,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.ok) {
+          changePasswordForm.reset();
+          if (changePwFeedback) {
+            changePwFeedback.classList.add('success');
+            changePwFeedback.textContent = data.message || 'Password updated securely.';
+          }
+          showToast('Account password updated securely.');
+        } else if (changePwFeedback) {
+          changePwFeedback.classList.remove('success');
+          changePwFeedback.textContent = (data && data.error) || 'Could not update password.';
+        }
+      } catch (_) {
+        if (changePwFeedback) {
+          changePwFeedback.classList.remove('success');
+          changePwFeedback.textContent = 'Unable to connect right now.';
+        }
+      } finally {
+        if (changePwSubmitBtn) {
+          changePwSubmitBtn.disabled = false;
+          changePwSubmitBtn.textContent = 'Update Password';
+        }
+      }
     });
   }
 
@@ -1377,10 +1634,10 @@
       }
 
       if (authMode === 'register') {
-        if (password.length < 6) {
+        if (password.length < 8) {
           if (portalAuthFeedback) {
             portalAuthFeedback.classList.remove('success');
-            portalAuthFeedback.textContent = 'Please choose a password with at least 6 characters.';
+            portalAuthFeedback.textContent = 'Please choose a strong password with at least 8 characters.';
           }
           return;
         }
@@ -1408,7 +1665,7 @@
         const data = await res.json().catch(() => ({}));
 
         if (res.ok && data && data.authenticated && data.profile) {
-          applyAuthenticatedMember(data.profile, false);
+          applyAuthenticatedMember(data.profile, false, data.token || '');
           showToast(`Welcome back, ${data.profile.name}!`);
           return;
         }
@@ -1441,8 +1698,8 @@
     quickSetPasswordForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const newPw = quickNewPassword ? quickNewPassword.value : '';
-      if (newPw.length < 6) {
-        showToast('Please enter a password with at least 6 characters.');
+      if (newPw.length < 8) {
+        showToast('Please enter a strong password with at least 8 characters.');
         return;
       }
       if (quickSetPwBtn) {
@@ -1461,7 +1718,7 @@
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data && data.authenticated) {
-          applyAuthenticatedMember(data.profile || state.subscriber, false);
+          applyAuthenticatedMember(data.profile || state.subscriber, false, data.token || '');
           showToast('Account password saved! You can now sign in anytime.');
         } else {
           showToast((data && data.error) || 'Could not save password right now.');

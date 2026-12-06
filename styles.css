@@ -3591,6 +3591,66 @@ img {
   color: #067647;
 }
 
+/* Signed-in vs Guest UI visibility */
+body.member-signed-in .hide-when-signed-in {
+  display: none !important;
+}
+
+body:not(.member-signed-in) .show-when-signed-in {
+  display: none !important;
+}
+
+.field-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.forgot-pw-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--navy-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.forgot-pw-link:hover {
+  color: var(--gold-hover);
+}
+
+.portal-reset-panel {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1rem;
+}
+
+.reset-panel-head {
+  margin-bottom: 1rem;
+}
+
+.reset-panel-head h3 {
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  color: var(--navy-deep);
+  margin-bottom: 0.2rem;
+}
+
+.reset-panel-head p {
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}
+
+#resetCodeInput {
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+
 .portal-auth-footer {
   margin-top: 1.35rem;
   padding-top: 1.15rem;
