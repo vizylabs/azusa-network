@@ -935,7 +935,7 @@
 
       if (appSubmitBtn) {
         appSubmitBtn.disabled = true;
-        appSubmitBtn.textContent = 'Opening Secure Stripe Checkout...';
+        appSubmitBtn.textContent = 'Loading Secure Payment Form...';
       }
 
       const detailedMessage = [
@@ -971,6 +971,7 @@
       // or Hosted Stripe Checkout fallback when only STRIPE_SECRET_KEY is set)
       const stripeEmbeddedSection = document.getElementById('stripeEmbeddedSection');
       const stripeEmbeddedMount = document.getElementById('stripeEmbeddedMount');
+      const stripeHandoffIntro = document.getElementById('stripeHandoffIntro');
       const editBeforePayBtn = document.getElementById('editBeforePayBtn');
       const wizardFooterBar = document.querySelector('.wizard-footer-bar');
 
@@ -1016,6 +1017,7 @@
           window.__azusaEmbeddedCheckout = embeddedCheckout;
 
           stripeEmbeddedSection.classList.remove('hidden');
+          if (stripeHandoffIntro) stripeHandoffIntro.classList.add('hidden');
           if (wizardFooterBar) wizardFooterBar.classList.add('hidden');
           embeddedCheckout.mount('#stripeEmbeddedMount');
 
@@ -1029,10 +1031,11 @@
                 window.__azusaEmbeddedCheckout = null;
               }
               stripeEmbeddedSection.classList.add('hidden');
+              if (stripeHandoffIntro) stripeHandoffIntro.classList.remove('hidden');
               if (wizardFooterBar) wizardFooterBar.classList.remove('hidden');
               if (appSubmitBtn) {
                 appSubmitBtn.disabled = false;
-                appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
+                appSubmitBtn.textContent = 'Confirm Signature & Open Payment Form Below →';
               }
             });
           }
@@ -1052,7 +1055,7 @@
           showToast(`Stripe Checkout notice: ${stripeData.error}`);
           if (appSubmitBtn) {
             appSubmitBtn.disabled = false;
-            appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
+            appSubmitBtn.textContent = 'Confirm Signature & Open Payment Form Below →';
           }
           return;
         }
@@ -1064,14 +1067,14 @@
         );
         if (appSubmitBtn) {
           appSubmitBtn.disabled = false;
-          appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
+          appSubmitBtn.textContent = 'Confirm Signature & Open Payment Form Below →';
         }
         return;
       }
 
       if (appSubmitBtn) {
         appSubmitBtn.disabled = false;
-        appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
+        appSubmitBtn.textContent = 'Confirm Signature & Open Payment Form Below →';
       }
 
       // If submitted from the dedicated /apply.html page, redirect to index.html Member Portal
