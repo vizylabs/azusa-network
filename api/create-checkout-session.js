@@ -1,12 +1,12 @@
 /**
  * Vercel Serverless Function: /api/create-checkout-session
- * Creates a live or test Stripe Checkout Session for recurring monthly ANCM Affiliation:
+ * Creates a PCI-compliant Stripe Hosted Checkout Session for recurring monthly ANCM Affiliation:
  *   - associate: Associate Minister ($29.00 / month)
  *   - minister:  Credentialed Minister ($59.00 / month)
  *   - church:    Affiliated Church & Ministry ($149.00 / month)
  *
  * Zero external npm dependencies required — uses Stripe's official REST API via native fetch.
- * Simply add STRIPE_SECRET_KEY (sk_live_... or sk_test_...) in Vercel Environment Variables.
+ * Configure STRIPE_SECRET_KEY (sk_live_... or sk_test_...) in Vercel Environment Variables.
  */
 
 const TIER_PRICING = {
@@ -75,7 +75,7 @@ module.exports = async function handler(req, res) {
     }
 
     // 2. Check if STRIPE_SECRET_KEY is configured in Vercel Environment Variables
-    const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+    const stripeSecretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
     if (!stripeSecretKey) {
       return res.status(200).json({
         ok: true,
@@ -88,24 +88,32 @@ module.exports = async function handler(req, res) {
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'azusanetwork.com';
     const origin = `${proto}://${host}`;
 
-    const configuredPriceId = process.env[tierConfig.envPriceKey] || '';
+    const configuredPriceId = (process.env[tierConfig.envPriceKey] || '').trim();
+    const appId = body.applicationId || `ANCM-${Date.now()}`;
 
+    // Omitting payment_method_types lets Stripe automatically present all payment methods
+    // enabled in the Stripe Dashboard (Credit/Debit Cards, Apple Pay, Google Pay, Link, US Bank ACH).
     const formFields = {
       mode: 'subscription',
-      success_url: `${origin}/?checkout=success&tier=${encodeURIComponent(tierKey)}&app_id=${encodeURIComponent(body.applicationId || '')}`,
-      cancel_url: `${origin}/?checkout=canceled&tier=${encodeURIComponent(tierKey)}`,
-      client_reference_id: body.applicationId || `ANCM-${Date.now()}`,
+      success_url: `${origin}/?checkout=success&tier=${encodeURIComponent(tierKey)}&app_id=${encodeURIComponent(appId)}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/apply.html?checkout=canceled&tier=${encodeURIComponent(tierKey)}`,
+      client_reference_id: appId,
       customer_email: body.email || undefined,
+      billing_address_collection: 'auto',
+      allow_promotion_codes: 'true',
       'line_items[0][quantity]': '1',
       'metadata[source]': 'azusanetwork.com',
+      'metadata[tier_key]': tierKey,
       'metadata[affiliation_level]': tierConfig.name,
       'metadata[applicant_name]': body.name || '',
       'metadata[ministry_name]': body.company || '',
-      'metadata[application_id]': body.applicationId || '',
+      'metadata[application_id]': appId,
       'subscription_data[metadata][source]': 'azusanetwork.com',
+      'subscription_data[metadata][tier_key]': tierKey,
       'subscription_data[metadata][affiliation_level]': tierConfig.name,
       'subscription_data[metadata][applicant_name]': body.name || '',
-      'subscription_data[metadata][application_id]': body.applicationId || '',
+      'subscription_data[metadata][ministry_name]': body.company || '',
+      'subscription_data[metadata][application_id]': appId,
     };
 
     if (configuredPriceId) {
@@ -144,6 +152,7 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       stripeConfigured: true,
+      mode: stripeSecretKey.startsWith('sk_live_') ? 'live' : 'test',
       sessionId: sessionData.id,
       checkoutUrl: sessionData.url,
     });

@@ -517,80 +517,36 @@
                 </div>
               </div>
 
-              <!-- Payment Method Tabs (Credit Card vs ACH Bank Transfer) -->
-              <div class="payment-method-box">
-                <div class="payment-method-tabs" role="tablist" aria-label="Payment Method">
-                  <button type="button" class="pay-method-tab active" data-pay-method="card" aria-selected="true">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-                    <span>Credit or Debit Card</span>
-                  </button>
-                  <button type="button" class="pay-method-tab" data-pay-method="ach" aria-selected="false">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/></svg>
-                    <span>US Bank Account (ACH)</span>
-                  </button>
-                </div>
-
-                <!-- Credit Card Fields (Mobile Optimized with numeric keyboard & autocomplete) -->
-                <div id="cardPaymentFields" class="payment-fields-panel">
-                  <div class="field">
-                    <label for="ccName">Name on Card *</label>
-                    <input type="text" id="ccName" autocomplete="cc-name" placeholder="Full Name as shown on card" />
+              <!-- PCI-Compliant Stripe Hosted Checkout Handoff -->
+              <div class="stripe-checkout-handoff">
+                <div class="stripe-handoff-header">
+                  <div class="stripe-handoff-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
                   </div>
-
-                  <div class="field">
-                    <label for="ccNumber">Card Number *</label>
-                    <div class="cc-input-wrapper">
-                      <input type="text" id="ccNumber" autocomplete="cc-number" inputmode="numeric" maxlength="19" placeholder="0000 0000 0000 0000" />
-                      <span class="cc-brand-indicator" id="ccBrandBadge">CARD</span>
-                    </div>
-                  </div>
-
-                  <div class="form-grid-three">
-                    <div class="field">
-                      <label for="ccExpiry">Expiration (MM/YY) *</label>
-                      <input type="text" id="ccExpiry" autocomplete="cc-exp" inputmode="numeric" maxlength="5" placeholder="MM/YY" />
-                    </div>
-                    <div class="field">
-                      <label for="ccCvc">Security Code (CVC) *</label>
-                      <input type="text" id="ccCvc" autocomplete="cc-csc" inputmode="numeric" maxlength="4" placeholder="CVC" />
-                    </div>
-                    <div class="field">
-                      <label for="ccZip">Billing ZIP Code *</label>
-                      <input type="text" id="ccZip" autocomplete="postal-code" inputmode="numeric" maxlength="10" placeholder="ZIP Code" />
-                    </div>
+                  <div>
+                    <h4>Next Step: Encrypted Stripe Checkout</h4>
+                    <p>To protect your financial security (PCI-DSS compliant), your credit card or bank account details are entered directly on Stripe’s encrypted checkout page—never stored on our servers.</p>
                   </div>
                 </div>
 
-                <!-- ACH Bank Account Fields -->
-                <div id="achPaymentFields" class="payment-fields-panel hidden">
-                  <div class="form-grid-two">
-                    <div class="field">
-                      <label for="achAccountHolder">Account Holder Name *</label>
-                      <input type="text" id="achAccountHolder" placeholder="Individual or Church Legal Name" />
-                    </div>
-                    <div class="field">
-                      <label for="achAccountType">Account Type *</label>
-                      <select id="achAccountType">
-                        <option value="Checking">Checking Account</option>
-                        <option value="Savings">Savings Account</option>
-                      </select>
-                    </div>
+                <div class="stripe-handoff-steps">
+                  <div class="handoff-step">
+                    <span class="handoff-num">1</span>
+                    <span>Review the billing terms &amp; sign your application below</span>
                   </div>
-                  <div class="form-grid-two">
-                    <div class="field">
-                      <label for="achRouting">ABA Routing Number (9 Digits) *</label>
-                      <input type="text" id="achRouting" inputmode="numeric" maxlength="9" placeholder="000000000" />
-                    </div>
-                    <div class="field">
-                      <label for="achAccount">Bank Account Number *</label>
-                      <input type="text" id="achAccount" inputmode="numeric" maxlength="17" placeholder="Account Number" />
-                    </div>
+                  <div class="handoff-step">
+                    <span class="handoff-num">2</span>
+                    <span>Click <strong>Submit &amp; Continue to Stripe Payment</strong></span>
+                  </div>
+                  <div class="handoff-step">
+                    <span class="handoff-num">3</span>
+                    <span>Enter your Credit/Debit Card, Apple Pay, or US Bank (ACH) on Stripe</span>
                   </div>
                 </div>
 
-                <p class="payment-security-note">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-                  <span>Encrypted payment processing powered by Stripe. Your card details are never stored in plain text.</span>
+                <p class="payment-security-note" id="stripeStatusNote">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <span>Your email address from Step 2 will be automatically pre-filled at Stripe Checkout.</span>
                 </p>
               </div>
 
@@ -685,7 +641,7 @@
                 Continue to Step 2: Applicant Profile &rarr;
               </button>
               <button type="submit" class="btn btn-gold btn-lg" id="appSubmitBtn" style="display:none;">
-                Complete Application &amp; Activate Affiliation
+                Submit Application &amp; Continue to Stripe Payment &rarr;
               </button>
             </div>
           </div>

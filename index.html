@@ -965,21 +965,36 @@
                   <a href="./apply.html?tier=church" class="btn btn-gold" data-open-modal="application" data-tier="church">
                     Update or Upgrade Plan
                   </a>
-                  <button type="button" class="btn btn-outline-navy" data-toast="Annual tax-deductible contribution receipt downloaded.">
-                    Download Giving Statement
+                  <button type="button" class="btn btn-outline-navy" id="openStripePortalBtn">
+                    Manage Billing &amp; Receipts
                   </button>
                 </div>
+              </div>
+
+              <!-- Self-Service Stripe Customer Billing Portal Lookup -->
+              <div class="stripe-portal-box">
+                <div>
+                  <strong>Self-Service Stripe Billing Portal</strong>
+                  <p class="portal-card-body" style="margin:0.2rem 0 0.75rem;">
+                    Update your credit card or ACH bank account, download official Stripe payment receipts, or cancel your monthly affiliation anytime using the email address on your membership:
+                  </p>
+                </div>
+                <form id="stripePortalForm" class="webhook-config-row" novalidate>
+                  <input type="email" id="stripePortalEmail" placeholder="Enter your billing email address..." required />
+                  <button type="submit" class="btn btn-navy" id="stripePortalSubmitBtn">Open Stripe Billing Portal</button>
+                </form>
+                <p id="stripePortalFeedback" class="form-feedback" role="status" aria-live="polite"></p>
               </div>
             </div>
 
             <!-- Webhook Testing & Configuration Panel -->
             <div class="portal-card">
-              <h2>Webhook Integration („Notify Me at Launch“ &amp; Forms)</h2>
+              <h2>Webhook Integration (“Notify Me at Launch” &amp; Forms)</h2>
               <p class="portal-card-body">
-                All submissions from <strong>Notify Me at Launch</strong>, <strong>Send Us a Message</strong>, and <strong>Membership Checkout</strong> are sent via <code>POST /api/webhook</code>. You can set the <code>WEBHOOK_URL</code> environment variable in Vercel, or paste your webhook URL below to test live delivery immediately:
+                All submissions from <strong>Notify Me at Launch</strong>, <strong>Send Us a Message</strong>, and the <strong>Affiliation Application</strong> are sent via <code>POST /api/webhook</code>. You can set the <code>WEBHOOK_URL</code> environment variable in Vercel, or paste a webhook URL below to test live delivery immediately:
               </p>
               <form id="webhookConfigForm" class="webhook-config-row" novalidate>
-                <input type="url" id="customWebhookInput" placeholder="https://hooks.zapier.com/... or https://make.com/..." />
+                <input type="url" id="customWebhookInput" placeholder="https://move.vizylabs.com/webhook/..." />
                 <button type="submit" class="btn btn-navy">Save &amp; Test Webhook</button>
               </form>
               <p id="webhookStatusOutput" class="form-feedback" role="status" aria-live="polite"></p>

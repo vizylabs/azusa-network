@@ -914,20 +914,6 @@
         return;
       }
 
-      if (activePayMethod === 'card') {
-        const ccNumDigits = val('ccNumber').replace(/\D/g, '');
-        if (ccNumDigits.length < 13 || !val('ccExpiry') || !val('ccCvc')) {
-          showToast('Please enter your complete credit card number, expiration date, and security code (CVC).');
-          if (ccNumberInput) ccNumberInput.focus();
-          return;
-        }
-      } else {
-        if (!val('achRouting') || !val('achAccount')) {
-          showToast('Please enter your bank routing and account numbers for ACH billing.');
-          return;
-        }
-      }
-
       if (!allDoctrinesAffirmed || !billingAuthAgree || !covenantAgree) {
         showToast('Please affirm Doctrinal Alignment, Recurring Billing Authorization, and Applicant Affirmation.');
         return;
@@ -937,10 +923,7 @@
       const rateString = `$${tierInfo.monthly}.00 / month`;
       const memberId = `ANCM-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const companyName = org || orgPublicName || orgLegalName || 'Azusa Partner Ministry';
-      const maskedPaymentSummary =
-        activePayMethod === 'card'
-          ? `Credit Card (${ccBrandBadge ? ccBrandBadge.textContent : 'CARD'} ending in ${val('ccNumber').replace(/\D/g, '').slice(-4) || 'XXXX'})`
-          : `US Bank ACH (${val('achAccountType')} ending in ${val('achAccount').replace(/\D/g, '').slice(-4) || 'XXXX'})`;
+      const maskedPaymentSummary = 'Stripe Hosted Checkout (Card / ACH)';
 
       state.subscriber = {
         name: fullName,
@@ -952,7 +935,7 @@
 
       if (appSubmitBtn) {
         appSubmitBtn.disabled = true;
-        appSubmitBtn.textContent = 'Processing Application & Payment...';
+        appSubmitBtn.textContent = 'Opening Secure Stripe Checkout...';
       }
 
       const detailedMessage = [
@@ -973,7 +956,18 @@
         message: detailedMessage,
       });
 
-      // Attempt Stripe Recurring Checkout Session creation if STRIPE_SECRET_KEY is configured in Vercel
+      try {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+        localStorage.setItem(
+          'azusa_subscriber_profile',
+          JSON.stringify({
+            ...state.subscriber,
+            maskedPaymentSummary,
+          })
+        );
+      } catch (_) {}
+
+      // Create Stripe Recurring Checkout Session when STRIPE_SECRET_KEY is configured in Vercel
       try {
         const stripeRes = await fetch('/api/create-checkout-session', {
           method: 'POST',
@@ -986,27 +980,25 @@
             applicationId: memberId,
           }),
         });
-        if (stripeRes.ok) {
-          const stripeData = await stripeRes.json();
-          if (stripeData && stripeData.stripeConfigured && stripeData.checkoutUrl) {
-            window.location.href = stripeData.checkoutUrl;
-            return;
+        const stripeData = await stripeRes.json().catch(() => ({}));
+        if (stripeRes.ok && stripeData && stripeData.stripeConfigured && stripeData.checkoutUrl) {
+          window.location.href = stripeData.checkoutUrl;
+          return;
+        }
+        if (stripeData && stripeData.stripeConfigured && stripeData.error) {
+          showToast(`Stripe Checkout notice: ${stripeData.error}`);
+          if (appSubmitBtn) {
+            appSubmitBtn.disabled = false;
+            appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
           }
+          return;
         }
       } catch (_) {}
 
       if (appSubmitBtn) {
         appSubmitBtn.disabled = false;
-        appSubmitBtn.textContent = 'Complete Application & Activate Affiliation';
+        appSubmitBtn.textContent = 'Submit Application & Continue to Stripe Payment →';
       }
-
-      try {
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
-        localStorage.setItem('azusa_subscriber_profile', JSON.stringify({
-          ...state.subscriber,
-          maskedPaymentSummary,
-        }));
-      } catch (_) {}
 
       // If submitted from the dedicated /apply.html page, redirect to index.html Member Portal
       if (!portalView) {
@@ -1246,12 +1238,120 @@
     }
   } catch (_) {}
 
+  // Self-Service Stripe Customer Billing Portal (Manage Card, Receipts, or Cancel)
+  const stripePortalForm = document.getElementById('stripePortalForm');
+  const stripePortalEmail = document.getElementById('stripePortalEmail');
+  const stripePortalSubmitBtn = document.getElementById('stripePortalSubmitBtn');
+  const stripePortalFeedback = document.getElementById('stripePortalFeedback');
+  const openStripePortalBtn = document.getElementById('openStripePortalBtn');
+
+  if (stripePortalEmail && state.subscriber && state.subscriber.email && state.subscriber.email !== 'leader@azusanetwork.com') {
+    stripePortalEmail.value = state.subscriber.email;
+  }
+
+  async function launchStripeBillingPortal(emailInputVal) {
+    let savedSessionId = '';
+    try {
+      savedSessionId = localStorage.getItem('azusa_stripe_session_id') || '';
+    } catch (_) {}
+
+    const emailToUse = (emailInputVal || (stripePortalEmail ? stripePortalEmail.value : '') || '').trim();
+    if (!savedSessionId && !emailToUse) {
+      if (stripePortalFeedback) {
+        stripePortalFeedback.textContent = 'Please enter the email address associated with your Stripe membership.';
+      }
+      if (stripePortalEmail) stripePortalEmail.focus();
+      return;
+    }
+
+    if (stripePortalSubmitBtn) {
+      stripePortalSubmitBtn.disabled = true;
+      stripePortalSubmitBtn.textContent = 'Opening Stripe Portal...';
+    }
+    if (stripePortalFeedback) {
+      stripePortalFeedback.textContent = 'Connecting to Stripe Billing Portal...';
+    }
+
+    try {
+      const res = await fetch('/api/create-portal-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: savedSessionId || undefined,
+          email: emailToUse || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.portalUrl) {
+        window.location.href = data.portalUrl;
+        return;
+      }
+      if (stripePortalFeedback) {
+        stripePortalFeedback.textContent =
+          (data && data.error) || 'Unable to open Stripe Billing Portal right now.';
+      }
+    } catch (_) {
+      if (stripePortalFeedback) {
+        stripePortalFeedback.textContent = 'Unable to connect to Stripe Billing Portal right now.';
+      }
+    } finally {
+      if (stripePortalSubmitBtn) {
+        stripePortalSubmitBtn.disabled = false;
+        stripePortalSubmitBtn.textContent = 'Open Stripe Billing Portal';
+      }
+    }
+  }
+
+  if (stripePortalForm) {
+    stripePortalForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      launchStripeBillingPortal(stripePortalEmail ? stripePortalEmail.value : '');
+    });
+  }
+
+  if (openStripePortalBtn) {
+    openStripePortalBtn.addEventListener('click', () => {
+      const fallbackEmail =
+        (stripePortalEmail && stripePortalEmail.value.trim()) ||
+        (state.subscriber && state.subscriber.email !== 'leader@azusanetwork.com'
+          ? state.subscriber.email
+          : '');
+      launchStripeBillingPortal(fallbackEmail);
+    });
+  }
+
+  // Optional Stripe Readiness Status Note on apply.html (never exposes keys)
+  const stripeStatusNote = document.getElementById('stripeStatusNote');
+  if (stripeStatusNote) {
+    fetch('/api/stripe-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((status) => {
+        if (!status) return;
+        const span = stripeStatusNote.querySelector('span');
+        if (!span) return;
+        if (status.mode === 'live') {
+          span.textContent =
+            'Live Stripe Checkout active — your email from Step 2 will be pre-filled on Stripe’s encrypted payment page.';
+        } else if (status.mode === 'test') {
+          span.textContent =
+            'Stripe Test Mode active — you can test the full credit card checkout flow safely without charging a real card.';
+        }
+      })
+      .catch(() => {});
+  }
+
   // Handle return from Application Page or Stripe Checkout (?checkout=success or ?checkout=canceled)
   try {
     const params = new URLSearchParams(window.location.search);
     const checkoutStatus = params.get('checkout');
     const returnedTier = params.get('tier');
     const returnedAppId = params.get('app_id');
+    const returnedSessionId = params.get('session_id');
+    if (returnedSessionId && returnedSessionId.startsWith('cs_')) {
+      try {
+        localStorage.setItem('azusa_stripe_session_id', returnedSessionId);
+      } catch (_) {}
+    }
     if (checkoutStatus === 'success') {
       unlockSite();
       if (returnedTier && TIER_CATALOG[returnedTier]) {
