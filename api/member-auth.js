@@ -254,27 +254,70 @@ module.exports = async function handler(req, res) {
           stripeSecretKey
         );
 
-        const webhookUrl = process.env.WEBHOOK_URL || DEFAULT_WEBHOOK_URL;
-        try {
-          await fetch(webhookUrl, {
-            method: 'POST',
-            headers: {
-              Accept: 'application/json',
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              name: member.profile.name,
-              company: member.profile.org,
-              email: member.profile.email,
-              projectType: 'password-reset-request',
-              resetCode,
-              expiresMinutes: 15,
-              message: `Password Reset Request for ${member.profile.name} (${member.profile.email}) | 6-Digit Reset Code: ${resetCode} | Expires in 15 minutes | Member ID: ${member.profile.memberId}`,
-              submittedAt: new Date().toISOString(),
-              source: 'azusanetwork.com',
-            }),
-          });
-        } catch (_) {}
+        // 1. Send branded Azusa Network reset email directly via SendGrid when configured
+        const sendgridApiKey = (process.env.SENDGRID_API_KEY || '').trim();
+        const sendgridFromEmail = (process.env.SENDGRID_FROM_EMAIL || 'noreply@azusanetwork.com').trim();
+        let sentViaSendGrid = false;
+
+        if (sendgridApiKey) {
+          try {
+            const sgRes = await fetch('https://api.sendgrid.com/v3/mail/send', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${sendgridApiKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                personalizations: [
+                  {
+                    to: [{ email: member.profile.email, name: member.profile.name }],
+                    subject: `Your Azusa Network Password Reset Code: ${resetCode}`,
+                  },
+                ],
+                from: {
+                  email: sendgridFromEmail,
+                  name: 'The Azusa Network of Churches & Ministries',
+                },
+                content: [
+                  {
+                    type: 'text/plain',
+                    value: `Hello ${member.profile.name},\n\nWe received a request to reset your Azusa Network Member Portal password.\n\nYour 6-digit reset code is: ${resetCode}\n\nThis code expires in 15 minutes and can only be used once. If you did not request this reset, you can safely ignore this email.\n\nBlessings,\nThe Azusa Network of Churches & Ministries\nazusanetwork.com`,
+                  },
+                  {
+                    type: 'text/html',
+                    value: `<div style="font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:28px;background:#F7F4EC;color:#141F2D;border:1px solid #C59F54;border-radius:10px;"><h2 style="color:#0B1E35;margin-top:0;">The Azusa Network of Churches &amp; Ministries</h2><p style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;">Hello ${member.profile.name},</p><p style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;">We received a request to reset your Member Portal password. Enter the 6-digit security code below on <strong>azusanetwork.com</strong>:</p><div style="background:#0B1E35;color:#C59F54;font-family:monospace;font-size:32px;font-weight:bold;letter-spacing:8px;text-align:center;padding:18px;border-radius:8px;margin:20px 0;">${resetCode}</div><p style="font-family:Arial,sans-serif;font-size:13px;color:#4A596D;">This code expires in <strong>15 minutes</strong> and can only be used once. If you did not request a password reset, you can safely ignore this email.</p><hr style="border:none;border-top:1px solid #D9D2C0;margin:20px 0;"/><p style="font-family:Arial,sans-serif;font-size:12px;color:#708094;">The Azusa Network of Churches &amp; Ministries · azusanetwork.com</p></div>`,
+                  },
+                ],
+              }),
+            });
+            sentViaSendGrid = sgRes.ok;
+          } catch (_) {}
+        }
+
+        // 2. Fallback notification if SendGrid is not yet connected
+        if (!sentViaSendGrid) {
+          const webhookUrl = process.env.WEBHOOK_URL || DEFAULT_WEBHOOK_URL;
+          try {
+            await fetch(webhookUrl, {
+              method: 'POST',
+              headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                name: member.profile.name,
+                company: member.profile.org,
+                email: member.profile.email,
+                projectType: 'password-reset-request',
+                resetCode,
+                expiresMinutes: 15,
+                message: `Password Reset Request for ${member.profile.name} (${member.profile.email}) | 6-Digit Reset Code: ${resetCode} | Expires in 15 minutes | Member ID: ${member.profile.memberId}`,
+                submittedAt: new Date().toISOString(),
+                source: 'azusanetwork.com',
+              }),
+            });
+          } catch (_) {}
+        }
       }
 
       return res.status(200).json({
